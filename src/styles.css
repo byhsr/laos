@@ -83,6 +83,16 @@ button { color: inherit; cursor: pointer; }
 }
 .danger:hover { background: var(--color-danger); color: #fff; opacity: 0.85; }
 
+/* The calm chat accent fills a control — the composer's send/stop and other
+   primary chat actions. Mirrors .accent, but with --color-chat-accent so the
+   brand lime stays reserved for brand moments. */
+.accent-chat {
+  border-color: var(--color-chat-accent);
+  background: var(--color-chat-accent);
+  color: var(--color-chat-accent-foreground);
+}
+.accent-chat:hover { background: var(--color-chat-accent); color: var(--color-chat-accent-foreground); opacity: 0.9; }
+
 /* Icon-only variant: a square hit area, same shell. */
 .icon-btn { width: 30px; padding: 0; }
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Activity, CornerDownLeft, Info, MessageSquare, MessageSquarePlus, RotateCcw, Settings, StickyNote, Trash2 } from 'lucide-react';
+import { Activity, ArrowDown, CornerDownLeft, Info, MessageSquare, MessageSquarePlus, RotateCcw, Settings, StickyNote, Trash2 } from 'lucide-react';
 import { ContextMenu, type MenuItem } from '../ui/ContextMenu';
 import type { Agent, Attachment, Integration, ModelConfig, Reasoning, Task, Tool } from '../../types';
 import { useManagerStore, type ChatEntry } from '../../hooks/useManager';
@@ -20,7 +20,9 @@ import { ChatComposer } from '../chat/ChatComposer';
 import { ScribbleLayer } from '../chat/ScribbleLayer';
 import { useStickToBottom } from '../../hooks/useStickToBottom';
 import { MessageBubble } from '../chat/MessageBubble';
+import { EmptyChat } from '../chat/EmptyChat';
 import { ActivityPanel } from '../chat/ActivityPanel';
+import { ProgressiveEdge } from '../ui/ProgressiveEdge';
 import { ArtifactsMenu } from '../chat/ArtifactsMenu';
 import { useActivity } from '../../hooks/useActivity';
 import { toast } from '../../hooks/useToast';
@@ -128,7 +130,7 @@ export function ManagerView({ agent, agents, integrations, models, tools, openCo
     if (panel !== 'info') return;
     listChatSessions(managerId).then(setSessions).catch(() => {});
   }, [panel, managerId]);
-  useStickToBottom(scrollRef, messages);
+  const { atBottom, scrollToBottom } = useStickToBottom(scrollRef, messages);
   // "Settings" from the sidebar's context menu reopens the config panel.
   useEffect(() => {
     if (openConfigRequest > 0) openConfig();
@@ -216,9 +218,13 @@ export function ManagerView({ agent, agents, integrations, models, tools, openCo
       <div className="flex min-h-0 flex-1 flex-row">
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <ScribbleLayer storeKey={managerId} scrollRef={scrollRef} />
-          <div ref={scrollRef} className="relative z-10 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 pt-4 pb-32">
-            <div className="mx-auto w-full max-w-[720px]">
-              {messages.map((m, i) => (
+          <ProgressiveEdge side="top" />
+          <ProgressiveEdge side="bottom" />
+          <div ref={scrollRef} className="relative z-10 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 pt-6 pb-36">
+            <div className="mx-auto w-full max-w-[var(--chat-max)]">
+              {messages.length === 0 && !busy ? (
+                <EmptyChat name={leadName} onPick={(t) => void submit(t, [])} />
+              ) : messages.map((m, i) => (
                 <MessageBubble
                   key={i}
                   role={m.role}
@@ -237,6 +243,16 @@ export function ManagerView({ agent, agents, integrations, models, tools, openCo
               ))}
             </div>
           </div>
+          {!atBottom && messages.length > 0 && (
+            <button
+              type="button"
+              aria-label="jump to latest"
+              onClick={scrollToBottom}
+              className="focus-ring material-strong absolute bottom-28 left-1/2 z-20 grid h-8 w-8 -translate-x-1/2 cursor-pointer place-items-center rounded-full border border-border text-muted shadow-soft transition-colors hover:text-foreground"
+            >
+              <ArrowDown size={14} />
+            </button>
+          )}
           <ChatComposer
             busy={busy}
             modelId={managerAgent.model}

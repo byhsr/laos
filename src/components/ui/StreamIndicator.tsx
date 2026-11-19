@@ -31,7 +31,7 @@ export function StreamIndicator({ streaming, steps = [] }: { streaming: boolean;
         {[0, 1, 2].map((i) => (
           <span
             key={i}
-            className="inline-block h-1.5 w-1.5 animate-bounce rounded-full bg-foreground/40"
+            className="inline-block h-1.5 w-1.5 animate-bounce rounded-full bg-chat-accent/70"
             style={{ animationDelay: `${i * 120}ms` }}
           />
         ))}
@@ -55,8 +55,8 @@ export function StreamIndicator({ streaming, steps = [] }: { streaming: boolean;
     <div className="flex min-w-0 flex-col">
       <div className="flex min-w-0 items-center gap-1.5">
         <span className="relative flex h-1.5 w-1.5 shrink-0">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-foreground/40 opacity-60" />
-          <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-foreground/50" />
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-chat-accent opacity-60" />
+          <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-chat-accent" />
         </span>
         <span className="min-w-0 truncate font-mono text-[11px] text-muted">{head.text}</span>
         {secs(headEnd - head.at) && <span className="shrink-0 font-mono text-[10px] text-muted/60">{secs(headEnd - head.at)}</span>}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AudioLines, CircleStop, FileText, Mic, Paperclip, Pause, Send, Square, Trash2, X } from 'lucide-react';
+import { ArrowUp, AudioLines, FileText, Mic, Paperclip, Pause, Square, Trash2, X } from 'lucide-react';
 import { IconButton } from '../ui/Button';
 import { ContextMenu } from '../ui/ContextMenu';
 import { ComposerSettings } from './ComposerSettings';
@@ -7,13 +7,13 @@ import { resetMicrophonePermission } from '../../runtime';
 import type { Attachment, Reasoning } from '../../types';
 
 // The chat composer, shared by the lead agent and every agent window so the two
-// can't drift. It floats over the message log on a gradient fade rather than
+// can't drift. It floats over the message log as a material pill rather than
 // taking an in-flow row, and grows with its content up to a cap.
 //
-// Two rows: what you're writing, then what you can do with it — the "+" that
-// holds every per-turn setting (model, reasoning), the paperclip, and the send
-// action. Media can be dropped on it, pasted into it, or picked with the clip;
-// whatever arrives rides with the turn.
+// One action button morphs with state: a mic when there's nothing to send, the
+// send arrow when there is, and a stop while a turn is running. The "+" holds
+// every per-turn setting (model, reasoning); media can be dropped, pasted, or
+// picked with the clip and rides with the turn.
 const MAX_FILES = 4;
 const MAX_BYTES = 6 * 1024 * 1024;
 // A voice note is larger per second than a screenshot, so audio gets its own cap
@@ -140,10 +140,31 @@ export function ChatComposer({ placeholder, busy, modelId, reasoning, onSend, on
   };
 
   const canSend = !busy && (input.trim().length > 0 || files.length > 0);
+  const hint = recording ? 'recording — press stop to attach' : (notice ?? (dragging ? 'drop to attach' : ''));
+
+  // The one action button. Busy → stop (with pause/delete), recording → stop
+  // recording, something to send → send, otherwise a mic.
+  const action = busy && onCancel ? (
+    <ContextMenu
+      title="cancel request"
+      trigger={<Square size={14} />}
+      triggerClassName="control icon-btn accent-chat h-9 w-9"
+      items={[
+        { key: 'pause', label: 'pause', icon: <Pause size={13} />, onSelect: () => onCancel?.('pause') },
+        { key: 'delete', label: 'delete', icon: <Trash2 size={13} />, danger: true, dividerBefore: true, onSelect: () => onCancel?.('delete') },
+      ]}
+    />
+  ) : recording ? (
+    <IconButton label="stop recording" className="accent-chat h-9 w-9" onClick={stopRecording}><Square size={14} /></IconButton>
+  ) : canSend ? (
+    <IconButton label="send" className="accent-chat h-9 w-9" onClick={submit}><ArrowUp size={16} /></IconButton>
+  ) : (
+    <IconButton label="record a voice note" className="h-9 w-9" onClick={() => void startRecording()}><Mic size={15} /></IconButton>
+  );
 
   return (
     <div
-      className="absolute right-0 bottom-0 left-0 z-30 p-3 pt-6"
+      className="absolute right-0 bottom-0 left-0 z-30 px-3 pb-3 pt-6"
       onDragOver={(e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; setDragging(true); }}
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => {
@@ -153,8 +174,8 @@ export function ChatComposer({ placeholder, busy, modelId, reasoning, onSend, on
         if (dropped.length) void addFiles(dropped);
       }}
     >
-      <div className="relative mx-auto w-full max-w-[720px]">
-        <div className={`flex flex-col rounded-lg border bg-surface transition-colors ${dragging ? 'border-dashed border-foreground/60' : 'border-border focus-within:border-foreground/40'}`}>
+      <div className="mx-auto w-full max-w-[var(--chat-max)]">
+        <div className={`material-strong flex flex-col rounded-2xl border shadow-soft transition-colors ${dragging ? 'border-dashed border-foreground/60' : 'border-border focus-within:border-foreground/30'}`}>
           <input
             ref={fileRef}
             type="file"
@@ -164,19 +185,19 @@ export function ChatComposer({ placeholder, busy, modelId, reasoning, onSend, on
           />
 
           {files.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 px-3 pt-2.5">
+            <div className="flex flex-wrap gap-1.5 px-3 pt-3">
               {files.map((f, i) => (
-                <span key={`${f.name}-${i}`} className="flex items-center gap-1.5 rounded border border-border bg-background py-1 pr-1 pl-1 font-mono text-[10px] text-muted">
+                <span key={`${f.name}-${i}`} className="flex items-center gap-2 rounded-full border border-border bg-background py-1 pr-2 pl-1 font-mono text-[10px] text-muted">
                   {f.mime.startsWith('image/')
-                    ? <img src={`data:${f.mime};base64,${f.data}`} alt="" className="h-5 w-5 shrink-0 rounded-sm object-cover" />
+                    ? <img src={`data:${f.mime};base64,${f.data}`} alt="" className="h-6 w-6 shrink-0 rounded-full object-cover" />
                     : f.mime.startsWith('audio/')
-                      ? <AudioLines size={12} className="shrink-0" />
-                      : <FileText size={12} className="shrink-0" />}
+                      ? <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-surface"><AudioLines size={12} /></span>
+                      : <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-surface"><FileText size={12} /></span>}
                   <span className="max-w-[150px] truncate">{f.name}</span>
                   <button
                     type="button"
                     aria-label={`remove ${f.name}`}
-                    className="cursor-pointer border-0 bg-transparent p-0 text-muted hover:text-foreground"
+                    className="focus-ring cursor-pointer rounded-full border-0 bg-transparent p-0 text-muted hover:text-foreground"
                     onClick={() => setFiles((prev) => prev.filter((_, j) => j !== i))}
                   >
                     <X size={11} />
@@ -202,48 +223,23 @@ export function ChatComposer({ placeholder, busy, modelId, reasoning, onSend, on
             }}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void submit(); } }}
             placeholder={placeholder}
-            className="max-h-[160px] min-h-[38px] w-full resize-none border-0 bg-transparent px-3.5 pt-2.5 pb-1 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-muted/60"
+            className="max-h-[160px] min-h-[42px] w-full resize-none border-0 bg-transparent px-3.5 pt-3 pb-1 text-[14px] leading-relaxed text-foreground outline-none placeholder:text-muted/60"
           />
-          <div className="flex items-center justify-between gap-2 px-2.5 pt-1 pb-2.5">
-            <div className="flex min-w-0 items-center gap-1.5">
+
+          <div className="flex items-center justify-between gap-2 px-2 pt-1 pb-2">
+            <div className="flex min-w-0 items-center gap-1">
               <IconButton
                 label="attach files"
-                className="h-[30px] w-[30px] shrink-0"
+                className="h-9 w-9 shrink-0"
                 disabled={busy || files.length >= MAX_FILES}
                 onClick={() => fileRef.current?.click()}
               >
-                <Paperclip size={13} />
+                <Paperclip size={14} />
               </IconButton>
-              <IconButton
-                label={recording ? 'stop recording' : 'record a voice note'}
-                className="h-[30px] w-[30px] shrink-0"
-                disabled={busy || files.length >= MAX_FILES}
-                onClick={recording ? stopRecording : () => void startRecording()}
-              >
-                {recording ? <Square size={13} /> : <Mic size={13} />}
-              </IconButton>
-              <span className="truncate font-mono text-[10px] text-muted">
-                {recording ? 'recording — press stop to attach' : (notice ?? (dragging ? 'drop to attach' : ''))}
-              </span>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
               <ComposerSettings modelId={modelId} reasoning={reasoning} onModelChange={onModelChange} onReasoningChange={onReasoningChange} />
-              {busy && onCancel ? (
-                <ContextMenu
-                  title="cancel request"
-                  trigger={<CircleStop size={14} />}
-                  triggerClassName="control icon-btn h-[30px] w-[30px]"
-                  items={[
-                    { key: 'pause', label: 'pause', icon: <Pause size={13} />, onSelect: () => onCancel?.('pause') },
-                    { key: 'delete', label: 'delete', icon: <Trash2 size={13} />, danger: true, dividerBefore: true, onSelect: () => onCancel?.('delete') },
-                  ]}
-                />
-              ) : (
-                <IconButton label="send" className="h-[30px] w-[30px] shrink-0" disabled={!canSend} onClick={submit}>
-                  <Send size={13} />
-                </IconButton>
-              )}
+              <span className="truncate px-1 font-mono text-[10px] text-muted">{hint}</span>
             </div>
+            <div className="flex shrink-0 items-center gap-2">{action}</div>
           </div>
         </div>
       </div>

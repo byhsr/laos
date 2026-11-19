@@ -1,20 +1,40 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { motion } from 'motion/react';
 import { BookmarkPlus, Copy, FileText, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { Markdown } from '../ui/Markdown';
 import { StreamIndicator } from '../ui/StreamIndicator';
 import { IconButton } from '../ui/Button';
+import { Bubble } from '../ui/Bubble';
 import { toast } from '../../hooks/useToast';
+import { fadeUp } from '../../motion';
 import type { Attachment, ChatStep } from '../../types';
 
-// One message shape for both chat surfaces. Your own turns take the surface
-// fill; the agent's prose sits on the content plane behind a hairline, so the
-// two read apart without a second colour. An assistant reply can carry a
-// good/bad signal that feeds the agent's memory.
+// One message shape for both chat surfaces. Your own turn is a filled bubble; the
+// agent's prose is quiet — the content plane, unboxed — so the two read apart
+// without a second colour. An assistant reply can carry a good/bad signal that
+// feeds the agent's memory.
 const fmtMs = (ms: number) => (ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`);
 
 // A turn that produced no text must never read as a blank bubble. Shared with the
 // send paths so the stored entry isn't empty either.
 export const EMPTY_REPLY = '(empty reply)';
+
+// Attachments ride with the turn, shown as they were sent — the same picture
+// back, not a filename.
+function Attachments({ items, align = 'start' }: { items: Attachment[]; align?: 'start' | 'end' }) {
+  if (items.length === 0) return null;
+  return (
+    <div className={`mb-1.5 flex flex-wrap gap-1.5 ${align === 'end' ? 'justify-end' : ''}`}>
+      {items.map((a, i) => (a.mime.startsWith('image/') ? (
+        <img key={i} src={`data:${a.mime};base64,${a.data}`} alt={a.name} className="max-h-44 max-w-[240px] rounded-xl border border-border object-cover" />
+      ) : (
+        <span key={i} className="flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 font-mono text-[10px] text-muted">
+          <FileText size={11} className="shrink-0" />{a.name}
+        </span>
+      )))}
+    </div>
+  );
+}
 
 export function MessageBubble({ role, content, attachments, streaming, steps, meta, time, durationMs, ttftMs, onRate, onKeep }: {
   role: 'user' | 'assistant';
@@ -46,65 +66,61 @@ export function MessageBubble({ role, content, attachments, streaming, steps, me
     catch { toast('could not copy', 'error'); }
   };
 
+  const actions = !streaming && content ? (
+    <div className={`mt-1 flex items-center gap-0.5 transition-opacity ${rated ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
+      <IconButton label="copy" className="h-6 w-6" onClick={() => void copy()}><Copy size={11} /></IconButton>
+      {!mine && onKeep && (
+        <IconButton label="keep as artifact" className="h-6 w-6" onClick={onKeep}><BookmarkPlus size={11} /></IconButton>
+      )}
+      {!mine && onRate && (
+        <>
+          <IconButton label="good reply" className="h-6 w-6" disabled={rated !== null} onClick={() => rate('up')}>
+            <ThumbsUp size={11} className={rated === 'up' ? 'text-foreground' : ''} />
+          </IconButton>
+          <IconButton label="bad reply" className="h-6 w-6" disabled={rated !== null} onClick={() => rate('down')}>
+            <ThumbsDown size={11} className={rated === 'down' ? 'text-foreground' : ''} />
+          </IconButton>
+        </>
+      )}
+    </div>
+  ) : null;
+
+  const timingLine = !streaming && timing
+    ? <span className={`mt-1 px-1 font-mono text-[9px] text-muted/70 ${mine ? 'text-right' : ''}`}>{timing}</span>
+    : null;
+
+  if (mine) {
+    return (
+      <motion.div variants={fadeUp} initial="hidden" animate="show" className="group flex justify-end">
+        <div className="flex min-w-0 max-w-[80%] flex-col items-end">
+          <Bubble variant="user" tail>
+            <Attachments items={attachments ?? []} align="end" />
+            {meta && <span className="mb-1 block font-mono text-[10px] text-muted">{meta}</span>}
+            {content}
+          </Bubble>
+          {timingLine}
+          {actions}
+        </div>
+      </motion.div>
+    );
+  }
+
   return (
-    <div className={`group mb-3 flex last:mb-0 ${mine ? 'justify-end' : 'justify-start'}`}>
-      <div className={`flex min-w-0 max-w-[78%] flex-col ${mine ? 'items-end' : 'items-start'}`}>
-        <div
-          className={`max-w-full min-w-0 rounded-xl border border-border px-3.5 py-2.5 text-[13.5px] leading-[1.65] break-words ${
-            mine ? 'bg-surface text-foreground whitespace-pre-wrap' : 'text-foreground'
-          }`}
-        >
+    <motion.div variants={fadeUp} initial="hidden" animate="show" className="group flex justify-start">
+      <div className="flex min-w-0 max-w-[80%] flex-col items-start">
+        <div className="min-w-0 text-[13.5px] leading-[1.65] break-words text-foreground">
           {meta && <span className="mb-1 block font-mono text-[10px] text-muted">{meta}</span>}
-          {/* What was attached to this turn, shown as it was sent — the same
-              picture back, not a filename. */}
-          {attachments && attachments.length > 0 && (
-            <div className={`mb-1.5 flex flex-wrap gap-1.5 ${mine ? 'justify-end' : ''}`}>
-              {attachments.map((a, i) => (a.mime.startsWith('image/') ? (
-                <img key={i} src={`data:${a.mime};base64,${a.data}`} alt={a.name} className="max-h-44 max-w-[240px] rounded-lg border border-border object-cover" />
-              ) : (
-                <span key={i} className="flex items-center gap-1.5 rounded border border-border px-2 py-1 font-mono text-[10px] text-muted">
-                  <FileText size={11} className="shrink-0" />{a.name}
-                </span>
-              )))}
-            </div>
-          )}
-          {mine
-            ? content
-            : content.trim() || streaming
-              ? <Markdown>{content}</Markdown>
-              : <span className="text-muted">{EMPTY_REPLY}</span>}
+          <Attachments items={attachments ?? []} />
+          {content.trim() || streaming
+            ? <Markdown>{content}</Markdown>
+            : <span className="text-muted">{EMPTY_REPLY}</span>}
           {streaming && (content
             ? <span className="ml-0.5 inline-block h-3.5 w-[2px] animate-pulse bg-foreground/50 align-middle" />
             : <StreamIndicator streaming steps={steps} />)}
         </div>
-
-        {!streaming && timing && (
-          <span className={`mt-1 px-1 font-mono text-[9px] text-muted/70 ${mine ? 'text-right' : ''}`}>{timing}</span>
-        )}
-
-        {!streaming && content && (
-          <div className={`mt-1 flex items-center gap-0.5 transition-opacity ${rated ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
-            <IconButton label="copy" className="h-6 w-6" onClick={() => void copy()}>
-              <Copy size={11} />
-            </IconButton>
-            {!mine && onKeep && (
-              <IconButton label="keep as artifact" className="h-6 w-6" onClick={onKeep}>
-                <BookmarkPlus size={11} />
-              </IconButton>
-            )}
-            {!mine && onRate && (
-              <>
-                <IconButton label="good reply" className="h-6 w-6" disabled={rated !== null} onClick={() => rate('up')}>
-                  <ThumbsUp size={11} className={rated === 'up' ? 'text-foreground' : ''} />
-                </IconButton>
-                <IconButton label="bad reply" className="h-6 w-6" disabled={rated !== null} onClick={() => rate('down')}>
-                  <ThumbsDown size={11} className={rated === 'down' ? 'text-foreground' : ''} />
-                </IconButton>
-              </>
-            )}
-          </div>
-        )}
+        {timingLine}
+        {actions}
       </div>
-    </div>
+    </motion.div>
   );
 }

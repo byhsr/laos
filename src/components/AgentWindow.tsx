@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Activity, AlertTriangle, Check, ChevronRight, History, Info, Lock, MessageSquare, MessageSquarePlus, PanelRight, Plug, Plus, RotateCcw, Settings, StickyNote, Trash2 } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowDown, Check, ChevronRight, History, Info, Lock, MessageSquare, MessageSquarePlus, PanelRight, Plug, Plus, RotateCcw, Settings, StickyNote, Trash2 } from 'lucide-react';
 import { ContextMenu, type MenuItem } from './ui/ContextMenu';
 import type { Agent, Attachment, ChatStep, ExecutionResult, Integration, ModelConfig, Reasoning, Run, Skill, Tool, View } from '../types';
 import { ToolFormDrawer } from './views/ToolsView';
@@ -19,7 +19,9 @@ import { FIELD_LABEL_CLS, GROUP_LABEL_CLS, INPUT_CLS, PROSE_CLS } from './ui/Inp
 import { ChatComposer } from './chat/ChatComposer';
 import { ScribbleLayer } from './chat/ScribbleLayer';
 import { MessageBubble, EMPTY_REPLY } from './chat/MessageBubble';
+import { EmptyChat } from './chat/EmptyChat';
 import { ActivityPanel } from './chat/ActivityPanel';
+import { ProgressiveEdge } from './ui/ProgressiveEdge';
 import { ArtifactsMenu } from './chat/ArtifactsMenu';
 import { useActivity } from '../hooks/useActivity';
 import { toast } from '../hooks/useToast';
@@ -229,7 +231,7 @@ export function AgentWindow({ agent, tools, skills, models, integrations, runs, 
     }
   }, [panel, agent.id]);
 
-  useStickToBottom(scrollRef, messages);
+  const { atBottom, scrollToBottom } = useStickToBottom(scrollRef, messages);
 
   const send = async (text: string, attachments: Attachment[] = []) => {
     if ((!text.trim() && attachments.length === 0) || running) return;
@@ -392,10 +394,16 @@ export function AgentWindow({ agent, tools, skills, models, integrations, runs, 
               </>
             )}
             <ScribbleLayer storeKey={agent.id} scrollRef={scrollRef} />
+            {/* Content fades under the header and above the composer instead of
+                being clipped by a hard line. */}
+            <ProgressiveEdge side="top" />
+            <ProgressiveEdge side="bottom" />
             {/* Chat history — full height, no box; the composer overlays on top of it */}
-            <div ref={scrollRef} className="relative z-10 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 pt-4 pb-32">
-              <div className="mx-auto w-full max-w-[720px]">
-                {messages.map((m, i) => (
+            <div ref={scrollRef} className="relative z-10 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 pt-6 pb-36">
+              <div className="mx-auto w-full max-w-[var(--chat-max)]">
+                {messages.length === 0 && !chatBusy ? (
+                  <EmptyChat name={agent.name} onPick={(t) => void send(t, [])} />
+                ) : messages.map((m, i) => (
                   <MessageBubble
                     key={i}
                     role={m.role}
@@ -414,6 +422,16 @@ export function AgentWindow({ agent, tools, skills, models, integrations, runs, 
                 ))}
               </div>
             </div>
+            {!atBottom && messages.length > 0 && (
+              <button
+                type="button"
+                aria-label="jump to latest"
+                onClick={scrollToBottom}
+                className="focus-ring material-strong absolute bottom-28 left-1/2 z-20 grid h-8 w-8 -translate-x-1/2 cursor-pointer place-items-center rounded-full border border-border text-muted shadow-soft transition-colors hover:text-foreground"
+              >
+                <ArrowDown size={14} />
+              </button>
+            )}
             {error && (
               <p className="absolute bottom-[76px] left-4 z-30 m-0 flex items-center gap-1.5 font-mono text-[11px] text-danger">
                 <AlertTriangle size={11} className="shrink-0" />{error}
