@@ -87,8 +87,11 @@ const legacy = import.meta.env.DEV && new URLSearchParams(window.location.search
 
 // Destinations migrated to the shared Sheet (Phase 5). Each group adds its views
 // here; anything not yet migrated keeps rendering as a legacy pane until it is.
-const SHEET_VIEWS = new Set<View>(['settings', 'workshop', 'connections', 'telegram', 'memory', 'items']);
-const SHEET_TITLES: Partial<Record<View, string>> = { settings: 'settings', workshop: 'workshop', connections: 'connections', telegram: 'telegram', memory: 'memory', items: 'items' };
+const SHEET_VIEWS = new Set<View>(['settings', 'workshop', 'connections', 'telegram', 'memory', 'items', 'tasks', 'runs', 'usage', 'notifications', 'agents']);
+const SHEET_TITLES: Partial<Record<View, string>> = {
+  settings: 'settings', workshop: 'workshop', connections: 'connections', telegram: 'telegram',
+  memory: 'memory', items: 'items', tasks: 'tasks', runs: 'runs', usage: 'usage', notifications: 'notifications', agents: 'agents',
+};
 
 // A split needs its own identity strip: which agent this column is, whether it is
 // the focused one, and how to close it. Only rendered once more than one window is
@@ -522,6 +525,17 @@ export default function App() {
     pickAgent: () => setHistoryOpen(true),
   };
 
+  // The agents browser's props, shared by the legacy pane and the sheet.
+  const agentsProps = {
+    agents,
+    onOpen: openAgent,
+    onOpenSplit: openAgentSplit,
+    onCreate: addAgent,
+    onSettings: openAgentSettings,
+    onTogglePin: (id: string, pinned: boolean) => { const a = agents.find((x) => x.id === id); if (a) void persistAgent({ ...a, pinned }); },
+    onDelete: async (id: string) => { await deleteAgent(id); if (selectedAgentId === id) setSelectedAgentId(null); toast('agent deleted', 'success'); },
+  };
+
   // Workshop's props, shared by the legacy pane and the sheet.
   const workshopProps = {
     skills, scripts, projects, activeProjectId, tools, integrations,
@@ -634,7 +648,9 @@ export default function App() {
               onSaveWorkflow={saveWorkflow}
             />
           </Pane>
-          <Pane active={view === 'agents'} label="agents"><AgentsView agents={agents} onOpen={openAgent} onOpenSplit={openAgentSplit} onCreate={addAgent} onSettings={openAgentSettings} onTogglePin={(id, pinned) => { const a = agents.find((x) => x.id === id); if (a) void persistAgent({ ...a, pinned }); }} onDelete={async (id) => { await deleteAgent(id); if (selectedAgentId === id) setSelectedAgentId(null); toast('agent deleted', 'success'); }} /></Pane>
+          {legacy && (
+            <Pane active={view === 'agents'} label="agents"><AgentsView {...agentsProps} /></Pane>
+          )}
           <Pane active={view === 'workflows' || view === 'builder'} label="workflows">
             <CanvasView
               agents={agents} tools={tools} workflows={workflows} integrations={integrations} models={models} scripts={scripts}
@@ -654,7 +670,9 @@ export default function App() {
           {legacy && (
             <Pane active={view === 'connections'} label="connections"><ConnectionsView integrations={integrations} /></Pane>
           )}
-          <Pane active={view === 'tasks'} label="tasks"><TasksView agents={agents} /></Pane>
+          {legacy && (
+            <Pane active={view === 'tasks'} label="tasks"><TasksView agents={agents} /></Pane>
+          )}
           {legacy && (
             <Pane active={view === 'telegram'} label="telegram"><TelegramView /></Pane>
           )}
@@ -662,13 +680,19 @@ export default function App() {
           {legacy && (
             <Pane active={view === 'items'} label="items"><ItemsView /></Pane>
           )}
-          <Pane active={view === 'notifications'} label="notifications"><NotificationsView /></Pane>
-          <Pane active={view === 'runs'} label="runs">
-            <RunsConsole runs={runs} agents={agents} onOpenAgent={openAgent} onClear={clearRuns} />
-          </Pane>
-          <Pane active={view === 'usage'} label="usage">
-            <UsageView runs={runs} agents={agents} onOpenAgent={openAgent} />
-          </Pane>
+          {legacy && (
+            <Pane active={view === 'notifications'} label="notifications"><NotificationsView /></Pane>
+          )}
+          {legacy && (
+            <Pane active={view === 'runs'} label="runs">
+              <RunsConsole runs={runs} agents={agents} onOpenAgent={openAgent} onClear={clearRuns} />
+            </Pane>
+          )}
+          {legacy && (
+            <Pane active={view === 'usage'} label="usage">
+              <UsageView runs={runs} agents={agents} onOpenAgent={openAgent} />
+            </Pane>
+          )}
           {legacy && (
             <Pane active={view === 'workshop'} label="workshop">
               <WorkshopView {...workshopProps} />
@@ -792,6 +816,11 @@ export default function App() {
         width={520}
         bare
       >
+        {view === 'agents' && <AgentsView {...agentsProps} />}
+        {view === 'tasks' && <TasksView agents={agents} />}
+        {view === 'runs' && <RunsConsole runs={runs} agents={agents} onOpenAgent={openAgent} onClear={clearRuns} />}
+        {view === 'usage' && <UsageView runs={runs} agents={agents} onOpenAgent={openAgent} />}
+        {view === 'notifications' && <NotificationsView />}
         {view === 'memory' && <MemoryView />}
         {view === 'items' && <ItemsView />}
         {view === 'connections' && <ConnectionsView integrations={integrations} />}
