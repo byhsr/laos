@@ -46,6 +46,8 @@ import { AgentAvatar } from './components/ui/AgentAvatar';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import { UpdatePrompt } from './components/ui/UpdatePrompt';
 import { BrowserPanel } from './components/BrowserPanel';
+import { QuietTopbar } from './components/summon/QuietTopbar';
+import { AgentListSheet } from './components/summon/AgentList';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { useBrowserStore } from './hooks/useBrowser';
 import { toast } from './hooks/useToast';
@@ -74,6 +76,11 @@ function Pane({ active, label, children }: { active: boolean; label: string; chi
 
 // At most three agents share the window at once.
 const MAX_PANES = 3;
+
+// The old shell (rail + sidebar + every view) stays reachable behind `?legacy=1`
+// while the calm shell is built out. Dev-only, removed once the summon system
+// (Phase 4) covers every destination.
+const legacy = import.meta.env.DEV && new URLSearchParams(window.location.search).get('legacy') === '1';
 
 // A split needs its own identity strip: which agent this column is, whether it is
 // the focused one, and how to close it. Only rendered once more than one window is
@@ -287,6 +294,8 @@ export default function App() {
   }, []);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // The calm shell's chat-list sheet (topbar history / agent pill).
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(() => localStorage.getItem('laos.onboarded') !== '1');
 
@@ -365,8 +374,11 @@ export default function App() {
   // Navigation is a history, so the chrome's back/forward buttons are real.
   // The stack holds views only — the selected agent persists on its own, so
   // stepping away from an agent window and back lands on the same agent.
-  const [nav, setNav] = useState<{ stack: View[]; i: number }>({ stack: ['home'], i: 0 });
-  const view = nav.stack[nav.i];
+  const [nav, setNav] = useState<{ stack: View[]; i: number }>({ stack: [legacy ? 'home' : 'manager'], i: 0 });
+  const rawView = nav.stack[nav.i];
+  // The calm shell only ever shows a conversation — any other destination is a
+  // sheet/pane in Phase 4. Until those exist, fall back to the lead agent's chat.
+  const view = legacy || rawView === 'agent' ? rawView : 'manager';
   const setView = (v: View) => setNav((n) => (n.stack[n.i] === v ? n : { stack: [...n.stack.slice(0, n.i + 1), v], i: n.i + 1 }));
   const canBack = nav.i > 0;
   const canForward = nav.i < nav.stack.length - 1;
@@ -486,50 +498,65 @@ export default function App() {
     // app-region an inherited property, so glass's full-bleed ::before/::after
     // frost layers inherited `drag` and covered every click as a window drag.
     <div className="app-shell relative flex h-screen flex-col overflow-hidden">
-      <Topbar
-        collapsed={sidebarCollapsed}
-        onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
-        canBack={canBack}
-        canForward={canForward}
-        onBack={goBack}
-        onForward={goForward}
-        onOpenGraph={() => setView('graph')}
-        graphActive={view === 'graph'}
-        onCreate={createEntity}
-        onToggleBrowser={toggleBrowser}
-        browserActive={browserPanelOpen}
-      />
+      {legacy ? (
+        <Topbar
+          collapsed={sidebarCollapsed}
+          onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
+          canBack={canBack}
+          canForward={canForward}
+          onBack={goBack}
+          onForward={goForward}
+          onOpenGraph={() => setView('graph')}
+          graphActive={view === 'graph'}
+          onCreate={createEntity}
+          onToggleBrowser={toggleBrowser}
+          browserActive={browserPanelOpen}
+        />
+      ) : (
+        <QuietTopbar
+          agent={panes.find((p) => p.id === selectedAgentId) ?? panes[0] ?? leadAgent}
+          onHistory={() => setHistoryOpen(true)}
+          onAgentPill={() => setHistoryOpen(true)}
+          onNewChat={() => {
+            const a = panes.find((p) => p.id === selectedAgentId) ?? panes[0] ?? leadAgent;
+            if (a) void useManagerStore.getState().newSession(a.id, a.model);
+          }}
+        />
+      )}
 
       <div className="flex min-h-0 flex-1">
         {/* The mini browser is a real column in the layout, so the chat stays
             visible beside it (it never overlays). Its webview is hidden while a
             modal/drawer is up so it can't paint over it. */}
-        {browserPanelOpen && (
+        {legacy && browserPanelOpen && (
           <BrowserPanel hidden={!!drawerForm || showOnboarding || !!update} />
         )}
         {/* Left section: the action rail conjoined with the chat list — one
-            panel, one clean border. */}
-        <div className="app-no-drag my-3 ml-3 flex min-h-0 shrink-0 overflow-hidden rounded-xl border border-border bg-surface">
-          <Rail view={view === 'builder' ? 'workflows' : view} setView={setView} />
-          <Sidebar
-            agents={agents}
-            view={view}
-            selectedAgentId={selectedAgentId}
-            onOpen={openAgent}
-            onOpenSplit={openAgentSplit}
-            onSettings={openAgentSettings}
-            onTogglePin={(id, pinned) => {
-              const a = agents.find((x) => x.id === id);
-              if (a) void persistAgent({ ...a, pinned });
-            }}
-            onDelete={async (id) => {
-              await deleteAgent(id);
-              if (selectedAgentId === id) { setSelectedAgentId(null); setView('home'); }
-              toast('agent deleted', 'success');
-            }}
-            collapsed={sidebarCollapsed}
-          />
-        </div>
+            panel, one clean border. Only the legacy shell mounts it; the calm
+            shell summons the chat list as a sheet. */}
+        {legacy && (
+          <div className="app-no-drag my-3 ml-3 flex min-h-0 shrink-0 overflow-hidden rounded-xl border border-border bg-surface">
+            <Rail view={view === 'builder' ? 'workflows' : view} setView={setView} />
+            <Sidebar
+              agents={agents}
+              view={view}
+              selectedAgentId={selectedAgentId}
+              onOpen={openAgent}
+              onOpenSplit={openAgentSplit}
+              onSettings={openAgentSettings}
+              onTogglePin={(id, pinned) => {
+                const a = agents.find((x) => x.id === id);
+                if (a) void persistAgent({ ...a, pinned });
+              }}
+              onDelete={async (id) => {
+                await deleteAgent(id);
+                if (selectedAgentId === id) { setSelectedAgentId(null); setView('home'); }
+                toast('agent deleted', 'success');
+              }}
+              collapsed={sidebarCollapsed}
+            />
+          </div>
+        )}
 
         {/* Right section: free canvas — content is full-bleed */}
         <main className="app-no-drag relative min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -685,6 +712,13 @@ export default function App() {
       {/* Tool approval is a modal at the root, so it works from any view (agent
           or Manager chat) rather than only while the composer is mounted. */}
       <ConfirmDialog />
+      <AgentListSheet
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        agents={agents}
+        selectedId={selectedAgentId ?? (view === 'manager' ? leadAgent?.id ?? null : null)}
+        onPick={openAgent}
+      />
       <VoiceOverlay onOpenSettings={() => setView('settings')} />
       {textMenu && (
         <ContextMenuAt
