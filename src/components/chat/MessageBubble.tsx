@@ -114,7 +114,7 @@ export function MessageBubble({ role, content, attachments, streaming, steps, me
   return (
     <motion.div variants={fadeUp} initial="hidden" animate="show" className="group flex justify-start">
       <div className="flex min-w-0 max-w-[80%] flex-col items-start">
-        <div className="min-w-0 text-[13.5px] leading-[1.65] break-words text-foreground">
+        <div aria-live={streaming ? 'polite' : undefined} className="min-w-0 text-[13.5px] leading-[1.65] break-words text-foreground">
           {meta && <span className="mb-1 block font-mono text-[10px] text-muted">{meta}</span>}
           <Attachments items={attachments ?? []} />
           {content.trim() || streaming

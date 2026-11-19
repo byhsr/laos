@@ -60,6 +60,10 @@ export function Spotlight({ open, onClose, agents, ctx, onOpenAgent }: {
           className="w-full border-0 border-b border-border bg-transparent px-4 py-3 text-[14px] text-foreground outline-none placeholder:text-muted/60"
         />
         <CommandRows items={items} active={active} onRun={run} onHover={setActive} />
+        <div className="flex items-center gap-3 border-t border-border px-4 py-2 font-mono text-[10px] text-muted">
+          <span>↑↓ move</span><span>↵ run</span><span>esc close</span>
+          <span className="ml-auto">⌘K</span>
+        </div>
       </div>
     </>,
     document.body,
