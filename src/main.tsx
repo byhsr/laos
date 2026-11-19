@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App';
+import { Kit } from './components/Kit';
 import { initTheme } from './theme';
 import { initThemeColors } from './hooks/useThemeColors';
 import { initGlass } from './hooks/useGlass';
@@ -12,4 +13,8 @@ initTheme();
 initThemeColors();
 initGlass();
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+// `?kit=1` opens the dev-only primitive gallery instead of the app.
+const kit = import.meta.env.DEV && new URLSearchParams(window.location.search).has('kit');
+
+createRoot(document.getElementById('root')!).render(<StrictMode>{kit ? <Kit /> : <App />}</StrictMode>);
+
