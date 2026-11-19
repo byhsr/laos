@@ -19,26 +19,30 @@ tool registry, workflow execution, memory, and the Telegram adapter.
 - Backend: Rust / Tauri v2 (`src-tauri/src/`)
 - Storage: SQLite via `rusqlite` (`local-agent-os.sqlite3` in the app data dir)
 
-## Design language — the calm shell
+## Design language — the panels shell
 
-The app is conversation-first. At rest it shows only the topbar, the thread and the
-composer; everything else is *summoned*:
+The app is a classic three-pane layout. Two side panels **push** the workspace
+(they are flex columns, never overlays):
 
-- **Sheets** — every workspace destination (Settings, Workshop, Connections, Memory,
-  Tasks, Runs, Usage, …) renders inside one shared `Sheet` (`src/components/ui/Sheet.tsx`);
-  navigating swaps the content. `SHEET_VIEWS` in `src/App.tsx` is the list.
-- **Cards** — things that happen in a chat (a task, a run, a memory, an artifact, media)
-  surface as cards in the thread (`src/components/chat/cards/`, mapped in `registry.ts`).
-- **Commands** — `/` in the composer, the `+` menu and ⌘K all share `src/commands.ts`.
-- **Panes** — Canvas, Graph and Terminal stay full-bleed panes (opened from a command).
+- **Left panel** (`components/summon/LeftPanel.tsx`) — a section switcher (home, agents,
+  memory, connections, workflows, tasks, workshop, runs, telegram, terminal, items,
+  notifications, settings) plus the agent chat list. Picking a section fills the centre;
+  picking an agent opens its chat there. Toggled from the topbar.
+- **Centre** — the active workspace: the conversation (one to three panes) or the
+  selected destination view. Every view stays mounted and is CSS-hidden when inactive.
+- **Right panel** — the active chat's live activity (`components/chat/ActivityPanel.tsx`):
+  running turns and delegated tasks with their step timelines. Toggled from the topbar.
+
+Also summoned from the chat: **cards** in the thread (a task, run, memory, artifact,
+media — `components/chat/cards/`, mapped in `registry.ts`), and the **command surfaces** —
+`/` in the composer, the `+` menu and ⌘K all share `src/commands.ts`.
 
 The rules live in the **`quiet-chat-ui`** skill (`.commandcode/skills/quiet-chat-ui/SKILL.md`):
 two planes, materials over borders, one calm accent, soft springy motion. Motion values
 come from `src/motion.ts`; tokens (`--color-chat-accent`, materials, radii, durations) are
 in `src/index.css`.
 
-- **Add a destination**: list it in `SHEET_VIEWS`/`SHEET_TITLES` (`App.tsx`) and add a row
-  to the Sheet's content map.
+- **Add a destination**: add a `<Pane>` in `App.tsx` and a row to `LeftPanel`'s `NAV`.
 - **Add a card**: build it on `MessageCard`, map its source in `chat/cards/registry.ts`,
   and render it from `chat/CardLane.tsx`.
 - **Add a command**: one entry in `src/commands.ts` (used by `/`, `+` and ⌘K).

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { History, Maximize, Minimize2, Minus, SquarePen, X } from 'lucide-react';
+import { Maximize, Minimize2, Minus, PanelLeft, PanelRight, SquarePen, X } from 'lucide-react';
 import { IconButton } from '../ui/Button';
 import { AgentAvatar } from '../ui/AgentAvatar';
 import type { Agent } from '../../types';
@@ -11,13 +11,14 @@ const appWindow = () => {
   try { return getCurrentWindow(); } catch { return null; }
 };
 
-// The quiet shell's chrome: history, the agent pill, new chat, window controls.
-// Transparent and drag-able — the conversation scrolls beneath it (the top of the
-// thread carries a progressive fade). Everything else is summoned, not parked
-// here.
-export function QuietTopbar({ agent, onHistory, onNewChat, onAgentPill }: {
+// The window chrome: the two panel toggles, the agent pill, new chat, and the
+// window controls. Transparent and drag-able — the workspace sits beneath it.
+export function QuietTopbar({ agent, leftOpen, rightOpen, onToggleLeft, onToggleRight, onNewChat, onAgentPill }: {
   agent: Agent | null;
-  onHistory: () => void;
+  leftOpen: boolean;
+  rightOpen: boolean;
+  onToggleLeft: () => void;
+  onToggleRight: () => void;
   onNewChat: () => void;
   onAgentPill: () => void;
 }) {
@@ -35,12 +36,15 @@ export function QuietTopbar({ agent, onHistory, onNewChat, onAgentPill }: {
   const minimize = () => { appWindow()?.minimize().catch(() => {}); };
   const toggleMax = () => { appWindow()?.toggleMaximize().catch(() => {}); };
   const close = () => { appWindow()?.close().catch(() => {}); };
-  const winBtn = 'app-no-drag h-8 w-8 rounded-full text-muted hover:bg-surface hover:text-foreground';
+
+  const toggleBtn = (active: boolean) =>
+    `app-no-drag h-8 w-8 rounded-lg ${active ? 'bg-surface text-foreground' : 'text-muted hover:bg-surface hover:text-foreground'}`;
+  const winBtn = 'app-no-drag h-8 w-8 rounded-lg text-muted hover:bg-surface hover:text-foreground';
 
   return (
-    <div className="app-drag relative z-50 flex h-11 flex-none items-center gap-1.5 px-2 select-none">
-      <IconButton className="app-no-drag h-8 w-8" label="chats" onClick={onHistory}>
-        <History className="h-4 w-4" />
+    <div className="app-drag relative z-50 flex h-11 flex-none items-center gap-1 px-2 select-none">
+      <IconButton className={toggleBtn(leftOpen)} label={leftOpen ? 'hide chats' : 'show chats'} onClick={onToggleLeft}>
+        <PanelLeft className="h-4 w-4" />
       </IconButton>
       <button
         type="button"
@@ -55,6 +59,10 @@ export function QuietTopbar({ agent, onHistory, onNewChat, onAgentPill }: {
       </IconButton>
 
       <div className="ml-auto flex items-center gap-0.5">
+        <IconButton className={toggleBtn(rightOpen)} label={rightOpen ? 'hide activity' : 'show activity'} onClick={onToggleRight}>
+          <PanelRight className="h-4 w-4" />
+        </IconButton>
+        <span className="mx-0.5 h-4 w-px shrink-0 bg-border" />
         <IconButton className={winBtn} label="minimize" onClick={minimize}><Minus className="h-3.5 w-3.5" strokeWidth={2.5} /></IconButton>
         <IconButton className={winBtn} label={maximized ? 'restore' : 'maximize'} onClick={toggleMax}>
           {maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize className="h-3.5 w-3.5" />}

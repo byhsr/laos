@@ -22,7 +22,6 @@ import { useStickToBottom } from '../../hooks/useStickToBottom';
 import { MessageBubble } from '../chat/MessageBubble';
 import { EmptyChat } from '../chat/EmptyChat';
 import { CardLane } from '../chat/CardLane';
-import { ActivityPanel } from '../chat/ActivityPanel';
 import { ProgressiveEdge } from '../ui/ProgressiveEdge';
 import { ArtifactsMenu } from '../chat/ArtifactsMenu';
 import { useActivity } from '../../hooks/useActivity';
@@ -266,7 +265,6 @@ export function ManagerView({ agent, agents, integrations, models, tools, openCo
             onReasoningChange={(r) => void persistAgent({ ...managerAgent, reasoning: r })}
           />
         </div>
-        {docked && activityOpen && <ActivityPanel agentId={managerId} onStopTurn={() => cancel('pause')} />}
       </div>
 
       {panel === 'scratchpad' && (

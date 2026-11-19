@@ -21,7 +21,6 @@ import { ScribbleLayer } from './chat/ScribbleLayer';
 import { MessageBubble, EMPTY_REPLY } from './chat/MessageBubble';
 import { EmptyChat } from './chat/EmptyChat';
 import { CardLane } from './chat/CardLane';
-import { ActivityPanel } from './chat/ActivityPanel';
 import { ProgressiveEdge } from './ui/ProgressiveEdge';
 import { ArtifactsMenu } from './chat/ArtifactsMenu';
 import { useActivity } from '../hooks/useActivity';
@@ -450,7 +449,6 @@ export function AgentWindow({ agent, tools, skills, models, integrations, runs, 
               onReasoningChange={(r) => void onSave({ ...agent, reasoning: r })}
             />
           </div>
-          {docked && activityOpen && <ActivityPanel agentId={agent.id} onStopTurn={() => cancel('pause')} />}
         </div>
       )}
 

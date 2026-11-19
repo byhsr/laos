@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronLeft, Copy, X } from 'lucide-react';
+import { Copy, X } from 'lucide-react';
 import type { Agent, CreateKind, DrawerForm, Project, Script, Skill, Tool, View } from './types';
 import { emptyModel, emptyProject, emptyScript, emptySkill, emptyTool } from './types';
 import { useAgentsStore } from './hooks/useAgents';
@@ -41,12 +41,12 @@ import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { GHOST_BTN } from './components/ui/Button';
 import { AgentAvatar } from './components/ui/AgentAvatar';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
-import { Sheet } from './components/ui/Sheet';
 import { UpdatePrompt } from './components/ui/UpdatePrompt';
 import { BrowserPanel } from './components/BrowserPanel';
 import { QuietTopbar } from './components/summon/QuietTopbar';
-import { AgentListSheet } from './components/summon/AgentList';
+import { LeftPanel } from './components/summon/LeftPanel';
 import { Spotlight } from './components/summon/Spotlight';
+import { ActivityPanel } from './components/chat/ActivityPanel';
 import { CommandCtx, type CommandContext } from './commands';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { useBrowserStore } from './hooks/useBrowser';
@@ -77,14 +77,6 @@ function Pane({ active, label, children }: { active: boolean; label: string; chi
 
 // At most three agents share the window at once.
 const MAX_PANES = 3;
-
-// Destinations that render inside the shared Sheet. Everything else is the
-// conversation, a pane (canvas/graph/terminal), or a card in the thread.
-const SHEET_VIEWS = new Set<View>(['settings', 'workshop', 'connections', 'telegram', 'memory', 'items', 'tasks', 'runs', 'usage', 'notifications', 'agents']);
-const SHEET_TITLES: Partial<Record<View, string>> = {
-  settings: 'settings', workshop: 'workshop', connections: 'connections', telegram: 'telegram',
-  memory: 'memory', items: 'items', tasks: 'tasks', runs: 'runs', usage: 'usage', notifications: 'notifications', agents: 'agents',
-};
 
 // A split needs its own identity strip: which agent this column is, whether it is
 // the focused one, and how to close it. Only rendered once more than one window is
@@ -297,10 +289,11 @@ export default function App() {
     return () => document.removeEventListener('contextmenu', onContextMenu);
   }, []);
 
-  // The calm shell's chat-list sheet (topbar history / agent pill) and the ⌘K
-  // spotlight.
-  const [historyOpen, setHistoryOpen] = useState(false);
+  // The side panels (both push the workspace) and the ⌘K spotlight.
+  const [leftOpen, setLeftOpen] = useState(true);
   const [spotlight, setSpotlight] = useState(false);
+  const activityOpen = useActivity((s) => s.open);
+  const toggleActivity = useActivity((s) => s.toggle);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(() => localStorage.getItem('laos.onboarded') !== '1');
 
@@ -392,8 +385,6 @@ export default function App() {
   // stepping away from an agent window and back lands on the same agent.
   const [nav, setNav] = useState<{ stack: View[]; i: number }>({ stack: ['manager'], i: 0 });
   const view = nav.stack[nav.i];
-  // A migrated destination is shown in the shared Sheet, not as a full-bleed pane.
-  const isSheet = SHEET_VIEWS.has(view);
   const setView = (v: View) => setNav((n) => (n.stack[n.i] === v ? n : { stack: [...n.stack.slice(0, n.i + 1), v], i: n.i + 1 }));
   const [drawerForm, setDrawerForm] = useState<DrawerForm>(null);
   // The skills import/export modal (Workshop → skills). Separate from `drawerForm`
@@ -406,6 +397,8 @@ export default function App() {
   // turn drops its pane instead of leaving an empty column behind.
   const panes = useMemo(() => paneIds.map((id) => agents.find((a) => a.id === id)).filter((a): a is Agent => !!a), [paneIds, agents]);
   const leadAgent = useMemo(() => agents.find((a) => a.isManager) ?? null, [agents]);
+  // The chat the right-hand activity panel follows.
+  const activeChatAgentId = view === 'manager' ? leadAgent?.id ?? null : view === 'agent' ? selectedAgentId : null;
 
   // If the focused agent disappears, focus what is left of the row.
   useEffect(() => {
@@ -497,7 +490,7 @@ export default function App() {
     attach: () => toast('drop a file or use the clip in the composer', 'info'),
     voice: () => useVoice.getState().toggle(),
     browser: toggleBrowser,
-    pickAgent: () => setHistoryOpen(true),
+    pickAgent: () => setLeftOpen(true),
     create: createEntity,
   };
 
@@ -541,27 +534,33 @@ export default function App() {
     <div className="app-shell relative flex h-screen flex-col overflow-hidden">
       <QuietTopbar
         agent={panes.find((p) => p.id === selectedAgentId) ?? panes[0] ?? leadAgent}
-        onHistory={() => setHistoryOpen(true)}
-        onAgentPill={() => setHistoryOpen(true)}
+        leftOpen={leftOpen}
+        rightOpen={activityOpen}
+        onToggleLeft={() => setLeftOpen((v) => !v)}
+        onToggleRight={toggleActivity}
+        onAgentPill={() => setLeftOpen(true)}
         onNewChat={() => {
           const a = panes.find((p) => p.id === selectedAgentId) ?? panes[0] ?? leadAgent;
           if (a) void useManagerStore.getState().newSession(a.id, a.model);
         }}
       />
 
-      {/* A pane destination (canvas, graph, terminal) needs a way back to the
-          conversation. */}
-      {!isSheet && view !== 'manager' && view !== 'agent' && (
-        <button
-          type="button"
-          onClick={() => setView('manager')}
-          className="app-no-drag material-strong focus-ring absolute top-12 left-3 z-40 inline-flex items-center gap-1 rounded-full border border-border px-3 py-1.5 font-mono text-[11px] text-muted shadow-soft transition-colors hover:text-foreground"
-        >
-          <ChevronLeft className="h-3.5 w-3.5" /> back to chat
-        </button>
-      )}
-
       <div className="flex min-h-0 flex-1">
+        {/* The left panel: the section switcher + the chat list. It pushes the
+            workspace rather than overlaying it. */}
+        {leftOpen && (
+          <LeftPanel
+            view={view}
+            setView={setView}
+            agents={agents}
+            selectedAgentId={selectedAgentId}
+            onOpenAgent={openAgent}
+            onNewChat={() => {
+              const a = panes.find((p) => p.id === selectedAgentId) ?? panes[0] ?? leadAgent;
+              if (a) void useManagerStore.getState().newSession(a.id, a.model);
+            }}
+          />
+        )}
         {/* The mini browser is a real column in the layout, so the chat stays
             visible beside it (it never overlays). Its webview is hidden while a
             modal/drawer is up so it can't paint over it. */}
@@ -569,7 +568,7 @@ export default function App() {
           <BrowserPanel hidden={!!drawerForm || showOnboarding || !!update} />
         )}
 
-        {/* Right section: free canvas — content is full-bleed */}
+        {/* Centre: the active workspace, pushed by the panels on either side. */}
         <main className="app-no-drag relative min-h-0 min-w-0 flex-1 overflow-hidden">
           {/* Views stay mounted; hidden ones keep their live state (chats, streaming). */}
           <Pane active={view === 'home'} label="home"><HomeView agents={agents} tools={tools} workflows={workflows} runs={runs} onOpen={openAgent} onCreate={addAgent} onOpenWorkflow={(id) => { setView('builder'); setWorkflowToOpen(id); }} onOpenUsage={() => setView('usage')} /></Pane>
@@ -582,6 +581,7 @@ export default function App() {
               onSaveWorkflow={saveWorkflow}
             />
           </Pane>
+          <Pane active={view === 'agents'} label="agents"><AgentsView {...agentsProps} /></Pane>
           <Pane active={view === 'workflows' || view === 'builder'} label="workflows">
             <CanvasView
               agents={agents} tools={tools} workflows={workflows} integrations={integrations} models={models} scripts={scripts}
@@ -594,8 +594,32 @@ export default function App() {
               onRunWorkflow={runWorkflow}
             />
           </Pane>
-          <Pane active={view === 'manager' || isSheet} label="manager"><ManagerView agents={agents} integrations={integrations} models={models} tools={tools} openConfigRequest={configRequest.id === leadAgent?.id ? configRequest.n : 0} /></Pane>
+          <Pane active={view === 'manager'} label="manager"><ManagerView agents={agents} integrations={integrations} models={models} tools={tools} openConfigRequest={configRequest.id === leadAgent?.id ? configRequest.n : 0} /></Pane>
+          <Pane active={view === 'memory'} label="memory"><MemoryView /></Pane>
+          <Pane active={view === 'connections'} label="connections"><ConnectionsView integrations={integrations} /></Pane>
+          <Pane active={view === 'tasks'} label="tasks"><TasksView agents={agents} /></Pane>
+          <Pane active={view === 'telegram'} label="telegram"><TelegramView /></Pane>
           <Pane active={view === 'terminal'} label="terminal"><TerminalView /></Pane>
+          <Pane active={view === 'items'} label="items"><ItemsView /></Pane>
+          <Pane active={view === 'notifications'} label="notifications"><NotificationsView /></Pane>
+          <Pane active={view === 'runs'} label="runs">
+            <RunsConsole runs={runs} agents={agents} onOpenAgent={openAgent} onClear={clearRuns} />
+          </Pane>
+          <Pane active={view === 'usage'} label="usage">
+            <UsageView runs={runs} agents={agents} onOpenAgent={openAgent} />
+          </Pane>
+          <Pane active={view === 'workshop'} label="workshop">
+            <WorkshopView {...workshopProps} />
+          </Pane>
+          <Pane active={view === 'settings'} label="settings">
+            <SettingsView
+              models={models}
+              onRerunOnboarding={() => setShowOnboarding(true)}
+              onAddModel={() => setDrawerForm({ kind: 'model', editing: emptyModel(), isNew: true })}
+              onEditModel={(m) => setDrawerForm({ kind: 'model', editing: m, isNew: false })}
+              onDeleteModel={deleteModel}
+            />
+          </Pane>
           {/* Agent windows, one to three, side by side. A single window is the
               ordinary agent view and looks exactly as it always has; the identity
               strip only appears once the row is wider than one. */}
@@ -633,6 +657,12 @@ export default function App() {
             </div>
           )}
         </main>
+
+        {/* The right panel: the active chat's live activity. It pushes the
+            workspace as well. */}
+        {activityOpen && activeChatAgentId && (
+          <ActivityPanel agentId={activeChatAgentId} onStopTurn={() => useManagerStore.getState().cancel('pause')} />
+        )}
       </div>
 
       {drawerForm && drawerForm.kind === 'tool' && (
@@ -680,13 +710,6 @@ export default function App() {
       {/* Tool approval is a modal at the root, so it works from any view (agent
           or Manager chat) rather than only while the composer is mounted. */}
       <ConfirmDialog />
-      <AgentListSheet
-        open={historyOpen}
-        onClose={() => setHistoryOpen(false)}
-        agents={agents}
-        selectedId={selectedAgentId ?? (view === 'manager' ? leadAgent?.id ?? null : null)}
-        onPick={openAgent}
-      />
       <Spotlight
         open={spotlight}
         onClose={() => setSpotlight(false)}
@@ -694,34 +717,6 @@ export default function App() {
         ctx={cmdCtx}
         onOpenAgent={openAgent}
       />
-      {/* Every migrated destination renders here — one sheet, content swapped. */}
-      <Sheet
-        open={isSheet}
-        onClose={() => setView('manager')}
-        title={SHEET_TITLES[view] ?? ''}
-        width={520}
-        bare
-      >
-        {view === 'agents' && <AgentsView {...agentsProps} />}
-        {view === 'tasks' && <TasksView agents={agents} />}
-        {view === 'runs' && <RunsConsole runs={runs} agents={agents} onOpenAgent={openAgent} onClear={clearRuns} />}
-        {view === 'usage' && <UsageView runs={runs} agents={agents} onOpenAgent={openAgent} />}
-        {view === 'notifications' && <NotificationsView />}
-        {view === 'memory' && <MemoryView />}
-        {view === 'items' && <ItemsView />}
-        {view === 'connections' && <ConnectionsView integrations={integrations} />}
-        {view === 'telegram' && <TelegramView />}
-        {view === 'workshop' && <WorkshopView {...workshopProps} />}
-        {view === 'settings' && (
-          <SettingsView
-            models={models}
-            onRerunOnboarding={() => setShowOnboarding(true)}
-            onAddModel={() => setDrawerForm({ kind: 'model', editing: emptyModel(), isNew: true })}
-            onEditModel={(m) => setDrawerForm({ kind: 'model', editing: m, isNew: false })}
-            onDeleteModel={deleteModel}
-          />
-        )}
-      </Sheet>
       <VoiceOverlay onOpenSettings={() => setView('settings')} />
       {textMenu && (
         <ContextMenuAt
