@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { View } from './types';
+import type { CreateKind, View } from './types';
 
 // One command registry, shared by the composer's `/` menu, the `+` actions and
 // the ⌘K spotlight, so the three can never drift. A command is a label (what the
@@ -11,6 +11,7 @@ export type CommandContext = {
   voice: () => void;
   browser: () => void;
   pickAgent: () => void;
+  create: (kind: CreateKind) => void;
 };
 
 export type Command = {
@@ -37,6 +38,11 @@ export const COMMANDS: Command[] = [
   { id: 'browser', label: 'browser', hint: 'open the in-app browser', keywords: 'web', run: (c) => c.browser() },
   { id: 'voice', label: 'voice', hint: 'toggle live voice', keywords: 'mic speak', run: (c) => c.voice() },
   { id: 'attach', label: 'attach', hint: 'add a file to this turn', keywords: 'file image upload', run: (c) => c.attach() },
+  { id: 'new-agent', label: 'new agent', hint: 'create an agent', keywords: 'create', run: (c) => c.create('agent') },
+  { id: 'new-workflow', label: 'new workflow', hint: 'create a workflow', keywords: 'create canvas', run: (c) => c.create('workflow') },
+  { id: 'new-skill', label: 'new skill', hint: 'create a skill', keywords: 'create', run: (c) => c.create('skill') },
+  { id: 'new-app', label: 'new app', hint: 'create a script/app', keywords: 'create script', run: (c) => c.create('script') },
+  { id: 'new-project', label: 'new project', hint: 'create a project', keywords: 'create', run: (c) => c.create('project') },
 ];
 
 // Filter by label or keywords. An empty query returns everything, in order.

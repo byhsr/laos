@@ -13,9 +13,6 @@ import { useWorkflowsStore } from './hooks/useWorkflows';
 import { useWorkspaceStore } from './hooks/useWorkspace';
 import { useIntegrationsStore } from './hooks/useIntegrations';
 import { useProvidersStore } from './hooks/useProviders';
-import { Topbar } from './components/Topbar';
-import { Rail } from './components/Rail';
-import { Sidebar } from './components/Sidebar';
 import { AgentWindow } from './components/AgentWindow';
 import { HomeView } from './components/views/HomeView';
 import { GraphView } from './components/views/GraphView';
@@ -81,13 +78,8 @@ function Pane({ active, label, children }: { active: boolean; label: string; chi
 // At most three agents share the window at once.
 const MAX_PANES = 3;
 
-// The old shell (rail + sidebar + every view) stays reachable behind `?legacy=1`
-// while the calm shell is built out. Dev-only, removed once the summon system
-// (Phase 4) covers every destination.
-const legacy = import.meta.env.DEV && new URLSearchParams(window.location.search).get('legacy') === '1';
-
-// Destinations migrated to the shared Sheet (Phase 5). Each group adds its views
-// here; anything not yet migrated keeps rendering as a legacy pane until it is.
+// Destinations that render inside the shared Sheet. Everything else is the
+// conversation, a pane (canvas/graph/terminal), or a card in the thread.
 const SHEET_VIEWS = new Set<View>(['settings', 'workshop', 'connections', 'telegram', 'memory', 'items', 'tasks', 'runs', 'usage', 'notifications', 'agents']);
 const SHEET_TITLES: Partial<Record<View, string>> = {
   settings: 'settings', workshop: 'workshop', connections: 'connections', telegram: 'telegram',
@@ -305,7 +297,6 @@ export default function App() {
     return () => document.removeEventListener('contextmenu', onContextMenu);
   }, []);
 
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   // The calm shell's chat-list sheet (topbar history / agent pill) and the ⌘K
   // spotlight.
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -399,37 +390,17 @@ export default function App() {
   // Navigation is a history, so the chrome's back/forward buttons are real.
   // The stack holds views only — the selected agent persists on its own, so
   // stepping away from an agent window and back lands on the same agent.
-  const [nav, setNav] = useState<{ stack: View[]; i: number }>({ stack: [legacy ? 'home' : 'manager'], i: 0 });
+  const [nav, setNav] = useState<{ stack: View[]; i: number }>({ stack: ['manager'], i: 0 });
   const view = nav.stack[nav.i];
   // A migrated destination is shown in the shared Sheet, not as a full-bleed pane.
-  const isSheet = !legacy && SHEET_VIEWS.has(view);
+  const isSheet = SHEET_VIEWS.has(view);
   const setView = (v: View) => setNav((n) => (n.stack[n.i] === v ? n : { stack: [...n.stack.slice(0, n.i + 1), v], i: n.i + 1 }));
-  const canBack = nav.i > 0;
-  const canForward = nav.i < nav.stack.length - 1;
-  const goBack = () => setNav((n) => (n.i > 0 ? { ...n, i: n.i - 1 } : n));
-  const goForward = () => setNav((n) => (n.i < n.stack.length - 1 ? { ...n, i: n.i + 1 } : n));
   const [drawerForm, setDrawerForm] = useState<DrawerForm>(null);
   // The skills import/export modal (Workshop → skills). Separate from `drawerForm`
   // because it is not a create/edit drawer.
   const [skillTransfer, setSkillTransfer] = useState<'import' | 'export' | null>(null);
   const [workflowToOpen, setWorkflowToOpen] = useState<string | null>(null);
   const building = view === 'builder';
-
-  // The canvas and the in-app browser are both wide, so the chat list tucks away
-  // whenever either is open and comes back exactly as it was on the way out.
-  const autoCollapseSidebar = building || browserPanelOpen;
-  const collapsedBeforeAuto = useRef<boolean | null>(null);
-  useEffect(() => {
-    if (autoCollapseSidebar) {
-      if (collapsedBeforeAuto.current === null) collapsedBeforeAuto.current = sidebarCollapsed;
-      setSidebarCollapsed(true);
-    } else if (collapsedBeforeAuto.current !== null) {
-      setSidebarCollapsed(collapsedBeforeAuto.current);
-      collapsedBeforeAuto.current = null;
-    }
-    // Only the entry/exit matters — a manual toggle while it's open stands.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoCollapseSidebar]);
 
   // Resolve the open windows against the roster, so an agent deleted from a chat
   // turn drops its pane instead of leaving an empty column behind.
@@ -527,9 +498,10 @@ export default function App() {
     voice: () => useVoice.getState().toggle(),
     browser: toggleBrowser,
     pickAgent: () => setHistoryOpen(true),
+    create: createEntity,
   };
 
-  // The agents browser's props, shared by the legacy pane and the sheet.
+  // The agents browser's props for the Agents sheet.
   const agentsProps = {
     agents,
     onOpen: openAgent,
@@ -540,7 +512,7 @@ export default function App() {
     onDelete: async (id: string) => { await deleteAgent(id); if (selectedAgentId === id) setSelectedAgentId(null); toast('agent deleted', 'success'); },
   };
 
-  // Workshop's props, shared by the legacy pane and the sheet.
+  // Workshop's props for the Workshop sheet.
   const workshopProps = {
     skills, scripts, projects, activeProjectId, tools, integrations,
     onAddSkill: () => setDrawerForm({ kind: 'skill', editing: emptySkill(), isNew: true }),
@@ -567,35 +539,19 @@ export default function App() {
     app-region an inherited property, so glass's full-bleed ::before/::after
     frost layers inherited `drag` and covered every click as a window drag. */}
     <div className="app-shell relative flex h-screen flex-col overflow-hidden">
-      {legacy ? (
-        <Topbar
-          collapsed={sidebarCollapsed}
-          onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
-          canBack={canBack}
-          canForward={canForward}
-          onBack={goBack}
-          onForward={goForward}
-          onOpenGraph={() => setView('graph')}
-          graphActive={view === 'graph'}
-          onCreate={createEntity}
-          onToggleBrowser={toggleBrowser}
-          browserActive={browserPanelOpen}
-        />
-      ) : (
-        <QuietTopbar
-          agent={panes.find((p) => p.id === selectedAgentId) ?? panes[0] ?? leadAgent}
-          onHistory={() => setHistoryOpen(true)}
-          onAgentPill={() => setHistoryOpen(true)}
-          onNewChat={() => {
-            const a = panes.find((p) => p.id === selectedAgentId) ?? panes[0] ?? leadAgent;
-            if (a) void useManagerStore.getState().newSession(a.id, a.model);
-          }}
-        />
-      )}
+      <QuietTopbar
+        agent={panes.find((p) => p.id === selectedAgentId) ?? panes[0] ?? leadAgent}
+        onHistory={() => setHistoryOpen(true)}
+        onAgentPill={() => setHistoryOpen(true)}
+        onNewChat={() => {
+          const a = panes.find((p) => p.id === selectedAgentId) ?? panes[0] ?? leadAgent;
+          if (a) void useManagerStore.getState().newSession(a.id, a.model);
+        }}
+      />
 
-      {/* Calm shell: a not-yet-migrated destination (opened from / or ⌘K) needs a
-          way back to the conversation until Phase 5 turns these into sheets. */}
-      {!legacy && !isSheet && view !== 'manager' && view !== 'agent' && (
+      {/* A pane destination (canvas, graph, terminal) needs a way back to the
+          conversation. */}
+      {!isSheet && view !== 'manager' && view !== 'agent' && (
         <button
           type="button"
           onClick={() => setView('manager')}
@@ -609,34 +565,8 @@ export default function App() {
         {/* The mini browser is a real column in the layout, so the chat stays
             visible beside it (it never overlays). Its webview is hidden while a
             modal/drawer is up so it can't paint over it. */}
-        {legacy && browserPanelOpen && (
+        {browserPanelOpen && (
           <BrowserPanel hidden={!!drawerForm || showOnboarding || !!update} />
-        )}
-        {/* Left section: the action rail conjoined with the chat list — one
-            panel, one clean border. Only the legacy shell mounts it; the calm
-            shell summons the chat list as a sheet. */}
-        {legacy && (
-          <div className="app-no-drag my-3 ml-3 flex min-h-0 shrink-0 overflow-hidden rounded-xl border border-border bg-surface">
-            <Rail view={view === 'builder' ? 'workflows' : view} setView={setView} />
-            <Sidebar
-              agents={agents}
-              view={view}
-              selectedAgentId={selectedAgentId}
-              onOpen={openAgent}
-              onOpenSplit={openAgentSplit}
-              onSettings={openAgentSettings}
-              onTogglePin={(id, pinned) => {
-                const a = agents.find((x) => x.id === id);
-                if (a) void persistAgent({ ...a, pinned });
-              }}
-              onDelete={async (id) => {
-                await deleteAgent(id);
-                if (selectedAgentId === id) { setSelectedAgentId(null); setView('home'); }
-                toast('agent deleted', 'success');
-              }}
-              collapsed={sidebarCollapsed}
-            />
-          </div>
         )}
 
         {/* Right section: free canvas — content is full-bleed */}
@@ -652,9 +582,6 @@ export default function App() {
               onSaveWorkflow={saveWorkflow}
             />
           </Pane>
-          {legacy && (
-            <Pane active={view === 'agents'} label="agents"><AgentsView {...agentsProps} /></Pane>
-          )}
           <Pane active={view === 'workflows' || view === 'builder'} label="workflows">
             <CanvasView
               agents={agents} tools={tools} workflows={workflows} integrations={integrations} models={models} scripts={scripts}
@@ -668,52 +595,7 @@ export default function App() {
             />
           </Pane>
           <Pane active={view === 'manager' || isSheet} label="manager"><ManagerView agents={agents} integrations={integrations} models={models} tools={tools} openConfigRequest={configRequest.id === leadAgent?.id ? configRequest.n : 0} /></Pane>
-          {legacy && (
-            <Pane active={view === 'memory'} label="memory"><MemoryView /></Pane>
-          )}
-          {legacy && (
-            <Pane active={view === 'connections'} label="connections"><ConnectionsView integrations={integrations} /></Pane>
-          )}
-          {legacy && (
-            <Pane active={view === 'tasks'} label="tasks"><TasksView agents={agents} /></Pane>
-          )}
-          {legacy && (
-            <Pane active={view === 'telegram'} label="telegram"><TelegramView /></Pane>
-          )}
           <Pane active={view === 'terminal'} label="terminal"><TerminalView /></Pane>
-          {legacy && (
-            <Pane active={view === 'items'} label="items"><ItemsView /></Pane>
-          )}
-          {legacy && (
-            <Pane active={view === 'notifications'} label="notifications"><NotificationsView /></Pane>
-          )}
-          {legacy && (
-            <Pane active={view === 'runs'} label="runs">
-              <RunsConsole runs={runs} agents={agents} onOpenAgent={openAgent} onClear={clearRuns} />
-            </Pane>
-          )}
-          {legacy && (
-            <Pane active={view === 'usage'} label="usage">
-              <UsageView runs={runs} agents={agents} onOpenAgent={openAgent} />
-            </Pane>
-          )}
-          {legacy && (
-            <Pane active={view === 'workshop'} label="workshop">
-              <WorkshopView {...workshopProps} />
-            </Pane>
-          )}
-          {legacy && (
-            <Pane active={view === 'settings'} label="settings">
-              <SettingsView
-                models={models}
-                onRerunOnboarding={() => setShowOnboarding(true)}
-                onAddModel={() => setDrawerForm({ kind: 'model', editing: emptyModel(), isNew: true })}
-                onEditModel={(m) => setDrawerForm({ kind: 'model', editing: m, isNew: false })}
-                onDeleteModel={deleteModel}
-                onNavigate={setView}
-              />
-            </Pane>
-          )}
           {/* Agent windows, one to three, side by side. A single window is the
               ordinary agent view and looks exactly as it always has; the identity
               strip only appears once the row is wider than one. */}
@@ -837,7 +719,6 @@ export default function App() {
             onAddModel={() => setDrawerForm({ kind: 'model', editing: emptyModel(), isNew: true })}
             onEditModel={(m) => setDrawerForm({ kind: 'model', editing: m, isNew: false })}
             onDeleteModel={deleteModel}
-            onNavigate={setView}
           />
         )}
       </Sheet>

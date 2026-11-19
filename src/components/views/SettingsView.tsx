@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { RefreshCw, RotateCcw, Sparkles } from 'lucide-react';
-import type { ModelConfig, View } from '../../types';
+import { RefreshCw, Sparkles } from 'lucide-react';
+import type { ModelConfig } from '../../types';
 import { ModelsView } from './ModelsView';
 import { ProvidersView } from './ProvidersView';
 import { UpdatePrompt } from '../ui/UpdatePrompt';
@@ -15,9 +15,6 @@ import { Checkbox } from '../ui/Checkbox';
 import { HotkeyField, prettyAccelerator } from '../ui/HotkeyField';
 import { saveTtsPrefs, ttsPrefs } from '../../voice/tts';
 import { useVoice } from '../../hooks/useVoice';
-import { NAV_SECTIONS, navLabel, useNavLabels } from '../../hooks/useNavLabels';
-import { useSidebarTabs } from '../../hooks/useSidebarTabs';
-import { RAIL_KEYS } from '../Rail';
 import { THEMES, activeTheme, applyTheme, type ThemeKey } from '../../theme';
 import { useGlass, GLASS_TINT_STOPS, readBackgroundImage } from '../../hooks/useGlass';
 import { useThemeColors, COLOR_TOKENS, type ColorToken } from '../../hooks/useThemeColors';
@@ -42,13 +39,9 @@ const TABS: { key: SettingsTab; label: string }[] = [
   { key: 'providers', label: 'providers' },
 ];
 
-// Only the sections that actually live in the rail can be hidden from it.
-const RAIL_SECTIONS = NAV_SECTIONS.filter((s) => RAIL_KEYS.includes(s.key));
-
-export function SettingsView({ models, onRerunOnboarding, onAddModel, onEditModel, onDeleteModel, onNavigate }: {
+export function SettingsView({ models, onRerunOnboarding, onAddModel, onEditModel, onDeleteModel }: {
   models: ModelConfig[]; onRerunOnboarding: () => void;
   onAddModel: () => void; onEditModel: (m: ModelConfig) => void; onDeleteModel: (id: string) => Promise<void>;
-  onNavigate: (v: View) => void;
 }) {
   const [tab, setTab] = useState<SettingsTab>('general');
   const [version, setVersion] = useState('');
@@ -78,13 +71,6 @@ export function SettingsView({ models, onRerunOnboarding, onAddModel, onEditMode
   const themeColours = colorOverrides[theme] ?? {};
   const colourCount = Object.keys(themeColours).length;
   const colourSummary = colourCount ? `${colourCount} overridden` : 'theme defaults';
-
-  const navLabels = useNavLabels((s) => s.labels);
-  const setNavLabel = useNavLabels((s) => s.setLabel);
-  const resetNavLabels = useNavLabels((s) => s.reset);
-  const hiddenTabs = useSidebarTabs((s) => s.hidden);
-  const toggleTab = useSidebarTabs((s) => s.toggle);
-  const showAllTabs = useSidebarTabs((s) => s.showAll);
 
   useEffect(() => { appVersion().then(setVersion); }, []);
   useEffect(() => {
@@ -449,53 +435,9 @@ export function SettingsView({ models, onRerunOnboarding, onAddModel, onEditMode
           </Card>
 
           <Card className="hover:bg-surface">
-            <h3 className="m-0 font-mono text-xs lowercase text-foreground">navigation</h3>
-            <p className="mt-1 mb-3.5 text-[12px] leading-[1.65] text-muted">Rename the navigation sections. Leave a field blank to restore the default.</p>
-            <div className="grid gap-2">
-              {NAV_SECTIONS.map((s) => (
-                <label key={s.key} className="flex items-center gap-3">
-                  <span className={`${GROUP_LABEL_CLS} w-[92px] shrink-0`}>{s.label}</span>
-                  <input
-                    value={navLabels[s.key] ?? ''}
-                    onChange={(e) => setNavLabel(s.key, e.target.value)}
-                    placeholder={s.label}
-                    className={`${INPUT_CLS} min-w-0 flex-1`}
-                  />
-                </label>
-              ))}
-            </div>
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              <Button icon={<RotateCcw size={12} />} onClick={resetNavLabels}>reset names</Button>
-              <Button icon={<Sparkles size={12} />} onClick={onRerunOnboarding}>re-run onboarding</Button>
-            </div>
-          </Card>
-
-          <Card className="hover:bg-surface">
-            <h3 className="m-0 font-mono text-xs lowercase text-foreground">sidebar</h3>
-            <p className="mt-1 mb-3.5 text-[12px] leading-[1.65] text-muted">
-              Which sections sit in the rail. Pick one above to jump straight there; the section you're on always stays visible.
-            </p>
-            <div className="mb-3 max-w-[240px]">
-              <Select
-                value=""
-                placeholder="jump to a section…"
-                options={RAIL_SECTIONS.map((s) => ({ value: s.key, label: navLabel(navLabels, s.key) }))}
-                onChange={(v) => onNavigate(v as View)}
-              />
-            </div>
-            <div className="grid gap-2">
-              {RAIL_SECTIONS.map((s) => (
-                <Checkbox
-                  key={s.key}
-                  checked={!hiddenTabs.includes(s.key)}
-                  onChange={() => toggleTab(s.key)}
-                  label={`${navLabel(navLabels, s.key)} — show in sidebar`}
-                />
-              ))}
-            </div>
-            {hiddenTabs.length > 0 && (
-              <div className="mt-4"><Button onClick={showAllTabs}>show all</Button></div>
-            )}
+            <h3 className="m-0 font-mono text-xs lowercase text-foreground">app</h3>
+            <p className="mt-1 mb-3.5 text-[12px] leading-[1.65] text-muted">Run the first-run setup again to re-name the lead agent and re-pick its model.</p>
+            <Button icon={<Sparkles size={12} />} onClick={onRerunOnboarding}>re-run onboarding</Button>
           </Card>
         </div>
       </div>

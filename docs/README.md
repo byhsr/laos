@@ -19,6 +19,31 @@ tool registry, workflow execution, memory, and the Telegram adapter.
 - Backend: Rust / Tauri v2 (`src-tauri/src/`)
 - Storage: SQLite via `rusqlite` (`local-agent-os.sqlite3` in the app data dir)
 
+## Design language — the calm shell
+
+The app is conversation-first. At rest it shows only the topbar, the thread and the
+composer; everything else is *summoned*:
+
+- **Sheets** — every workspace destination (Settings, Workshop, Connections, Memory,
+  Tasks, Runs, Usage, …) renders inside one shared `Sheet` (`src/components/ui/Sheet.tsx`);
+  navigating swaps the content. `SHEET_VIEWS` in `src/App.tsx` is the list.
+- **Cards** — things that happen in a chat (a task, a run, a memory, an artifact, media)
+  surface as cards in the thread (`src/components/chat/cards/`, mapped in `registry.ts`).
+- **Commands** — `/` in the composer, the `+` menu and ⌘K all share `src/commands.ts`.
+- **Panes** — Canvas, Graph and Terminal stay full-bleed panes (opened from a command).
+
+The rules live in the **`quiet-chat-ui`** skill (`.commandcode/skills/quiet-chat-ui/SKILL.md`):
+two planes, materials over borders, one calm accent, soft springy motion. Motion values
+come from `src/motion.ts`; tokens (`--color-chat-accent`, materials, radii, durations) are
+in `src/index.css`.
+
+- **Add a destination**: list it in `SHEET_VIEWS`/`SHEET_TITLES` (`App.tsx`) and add a row
+  to the Sheet's content map.
+- **Add a card**: build it on `MessageCard`, map its source in `chat/cards/registry.ts`,
+  and render it from `chat/CardLane.tsx`.
+- **Add a command**: one entry in `src/commands.ts` (used by `/`, `+` and ⌘K).
+- **Preview primitives**: `npm run dev` then open `/?kit=1` for the gallery.
+
 ## Doc map
 
 | Doc | Covers |
@@ -41,10 +66,14 @@ tool registry, workflow execution, memory, and the Telegram adapter.
 ```
 src/                         Frontend (React)
   runtime.ts                 The only bridge to the backend — one wrapper per Tauri command
-  App.tsx                    Thin composition root (views stay mounted, hidden when inactive)
+  App.tsx                    Composition root: the calm shell (topbar + thread + composer) + the shared Sheet
+  commands.ts                The one command registry behind / , + and ⌘K
+  motion.ts                  The one motion vocabulary (durations, easings, springs, prefs)
   hooks/                     Zustand stores, one per domain (useAgents, useRuns, useManager, …)
-  components/views/          One file per view (Home, Agents, Canvas, Manager, Tasks, Workshop, Settings…)
-  components/ui/             Shared primitives (Drawer, Dropdown, ConfirmDialog, Toaster, AgentAvatar…)
+  components/chat/           The conversation: bubbles, composer, cards, activity
+  components/summon/         The summon surfaces: quiet topbar, agent list, spotlight
+  components/views/          View bodies — rendered inside the shared Sheet, or as panes (Home, Canvas, Manager…)
+  components/ui/             Shared primitives (Button, Sheet, Popover, Bubble, Chip, ListRow, Toaster…)
   assets/agents/             Lottie persona JSON files (+ registry in components/ui/AgentAvatar.tsx)
 
 src-tauri/                   Backend (Rust / Tauri v2)
@@ -162,6 +191,6 @@ Find the row for what you're changing, update the listed code and doc together.
 | The memory connector (fox/`agent-memory`), its capture/active-context/distill/feedback loop, or the Memory view | `src-tauri/src/fox.rs`, `src-tauri/src/storage.rs` (`ensure_memory_server`), `src-tauri/src/chat.rs`, `src-tauri/src/memory.rs`, `src-tauri/src/mcp.rs` (`call_mcp_tool`), `src/components/views/MemoryView.tsx` | [memory.md](./memory.md) |
 | A table, column, or migration | `src-tauri/src/db.rs` (+ the owning module's SQL) | [data-model.md](./data-model.md) |
 | A Tauri command (add/rename/remove) | `src-tauri/src/main.rs` + the module, `src/runtime.ts` | [architecture.md](./architecture.md) |
-| A view, store, or nav entry | `src/App.tsx`, `src/components/views/*`, `src/hooks/*` | [architecture.md](./architecture.md) |
+| A view / sheet / card / command / store | `src/App.tsx` (SHEET_VIEWS + the Sheet host), `src/commands.ts`, `src/components/views/*`, `src/components/chat/cards/*`, `src/hooks/*` | [architecture.md](./architecture.md) |
 | Personas | `src/assets/agents/*.json`, `src/components/ui/AgentAvatar.tsx` (`PERSONAS`) | [architecture.md](./architecture.md) |
 | Update check/install or the release manifest | `src-tauri/src/updater.rs`, `tauri.conf.json` (`plugins.updater`), `.github/workflows/release.yml` | [README.md](./README.md) |

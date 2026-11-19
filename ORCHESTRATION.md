@@ -200,7 +200,7 @@ Find your concern, then start at the file that decides, and follow to the rest.
 | Change retrieval ranking or decay | `retrieve.rs` (`rank`, `decayable`, the query profiles) | `brain.rs` | [memory.md](./docs/memory.md) |
 | Add a media kind (audio, image, …) | `media.rs` (`prepare`) | `transcribe.rs`, `provider.rs` (the role), `ChatComposer.tsx` | [harness.md](./docs/harness.md) |
 | Add a table, column, or migration | `db.rs` (migrations) | the owning module's SQL | [data-model.md](./docs/data-model.md) |
-| Add a view, tab, or nav entry | `types.ts` (`View`), `useNavLabels.ts`, `Rail.tsx` | `App.tsx` (the pane) | [architecture.md](./docs/architecture.md) |
+| Add a view, sheet, card, or command | `types.ts` (`View`) + `src/commands.ts` | `App.tsx` (`SHEET_VIEWS` + the Sheet host), `components/views/*`, `components/chat/cards/*` | [architecture.md](./docs/architecture.md) |
 | Add a frontend → backend call | `runtime.ts` (one wrapper per command) | `main.rs` (`invoke_handler`) | [architecture.md](./docs/architecture.md) |
 
 Deeper detail: [harness.md](./docs/harness.md), [tool-calls.md](./docs/tool-calls.md),
