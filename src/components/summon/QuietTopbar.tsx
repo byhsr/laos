@@ -5,6 +5,12 @@ import { IconButton } from '../ui/Button';
 import { AgentAvatar } from '../ui/AgentAvatar';
 import type { Agent } from '../../types';
 
+// The Tauri window, or null in the browser preview. Every call is guarded: a
+// missing backend must never blank the whole app.
+const appWindow = () => {
+  try { return getCurrentWindow(); } catch { return null; }
+};
+
 // The quiet shell's chrome: history, the agent pill, new chat, window controls.
 // Transparent and drag-able — the conversation scrolls beneath it (the top of the
 // thread carries a progressive fade). Everything else is summoned, not parked
@@ -18,16 +24,17 @@ export function QuietTopbar({ agent, onHistory, onNewChat, onAgentPill }: {
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
-    const win = getCurrentWindow();
+    const win = appWindow();
+    if (!win) return;
     let unlisten: (() => void) | undefined;
     win.isMaximized().then(setMaximized).catch(() => {});
     win.onResized(() => win.isMaximized().then(setMaximized).catch(() => {})).then((fn) => { unlisten = fn; }).catch(() => {});
     return () => { unlisten?.(); };
   }, []);
 
-  const minimize = () => { getCurrentWindow().minimize().catch(() => {}); };
-  const toggleMax = () => { getCurrentWindow().toggleMaximize().catch(() => {}); };
-  const close = () => { getCurrentWindow().close().catch(() => {}); };
+  const minimize = () => { appWindow()?.minimize().catch(() => {}); };
+  const toggleMax = () => { appWindow()?.toggleMaximize().catch(() => {}); };
+  const close = () => { appWindow()?.close().catch(() => {}); };
   const winBtn = 'app-no-drag h-8 w-8 rounded-full text-muted hover:bg-surface hover:text-foreground';
 
   return (

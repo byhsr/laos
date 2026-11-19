@@ -17,4 +17,3 @@ initGlass();
 const kit = import.meta.env.DEV && new URLSearchParams(window.location.search).has('kit');
 
 createRoot(document.getElementById('root')!).render(<StrictMode>{kit ? <Kit /> : <App />}</StrictMode>);
-
