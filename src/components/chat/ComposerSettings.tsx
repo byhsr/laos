@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Plus } from 'lucide-react';
+import { SlidersHorizontal, Check } from 'lucide-react';
 import { OPTION_ROW, useAnchoredPosition, useDismiss } from '../ui/popover';
 import { tabCls } from '../ui/tabs';
 import { Slider } from '../ui/Slider';
@@ -52,13 +52,13 @@ export function ComposerSettings({ modelId, reasoning, onModelChange, onReasonin
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="chat settings"
-        className={`focus-ring grid h-[30px] w-[30px] shrink-0 cursor-pointer place-items-center rounded-lg border transition-colors ${
+        aria-label="model &amp; reasoning"
+        className={`focus-ring grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-full border transition-colors ${
           open ? 'border-border bg-background text-foreground' : 'border-transparent text-muted hover:bg-background hover:text-foreground'
         }`}
         onClick={() => setOpen((o) => !o)}
       >
-        <Plus size={14} />
+        <SlidersHorizontal size={14} />
       </button>
 
       {open && pos && createPortal(

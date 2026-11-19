@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, AudioLines, FileText, Mic, Paperclip, Pause, Square, Trash2, X } from 'lucide-react';
+import { ArrowUp, AudioLines, FileText, Mic, Paperclip, Pause, Plus, Square, Trash2, X } from 'lucide-react';
 import { IconButton } from '../ui/Button';
 import { ContextMenu } from '../ui/ContextMenu';
+import { Popover } from '../ui/PopoverPanel';
+import { CommandRows, type PaletteItem } from '../summon/CommandRows';
 import { ComposerSettings } from './ComposerSettings';
 import { resetMicrophonePermission } from '../../runtime';
+import { matchCommands, useCommands } from '../../commands';
 import type { Attachment, Reasoning } from '../../types';
 
 // The chat composer, shared by the lead agent and every agent window so the two
@@ -60,10 +63,16 @@ export function ChatComposer({ placeholder, busy, modelId, reasoning, onSend, on
   const [recording, setRecording] = useState(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  // The `+` action menu, and the inline `/` command menu.
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const actionsAnchor = useRef<HTMLButtonElement>(null);
+  const ctx = useCommands();
 
   // Auto-grow to the content, capped so a long message scrolls instead.
   const onChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setInput(e.target.value);
+    setSlashIndex(0);
     e.target.style.height = 'auto';
     e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
   };
@@ -142,6 +151,25 @@ export function ChatComposer({ placeholder, busy, modelId, reasoning, onSend, on
   const canSend = !busy && (input.trim().length > 0 || files.length > 0);
   const hint = recording ? 'recording — press stop to attach' : (notice ?? (dragging ? 'drop to attach' : ''));
 
+  // The inline `/` command menu: opens while the draft is a `/word`, filters the
+  // shared registry, and runs the picked command.
+  const slashItems: PaletteItem[] = input.startsWith('/')
+    ? matchCommands(input).map((c) => ({
+        id: c.id, label: c.label, hint: c.hint,
+        run: () => { setInput(''); if (ref.current) ref.current.style.height = 'auto'; if (ctx) c.run(ctx); },
+      }))
+    : [];
+  const slashOpen = input.startsWith('/') && slashItems.length > 0;
+
+  // The `+` menu: attach first (it must open this composer's file picker), then
+  // the shared commands as destinations.
+  const actionItems: PaletteItem[] = [
+    { id: 'attach', label: 'attach', hint: 'add a file to this turn', icon: <Paperclip size={13} />, run: () => fileRef.current?.click() },
+    ...matchCommands('').filter((c) => c.id !== 'attach').map((c) => ({
+      id: c.id, label: c.label, hint: c.hint, run: () => { if (ctx) c.run(ctx); },
+    })),
+  ];
+
   // The one action button. Busy → stop (with pause/delete), recording → stop
   // recording, something to send → send, otherwise a mic.
   const action = busy && onCancel ? (
@@ -175,6 +203,13 @@ export function ChatComposer({ placeholder, busy, modelId, reasoning, onSend, on
       }}
     >
       <div className="mx-auto w-full max-w-[var(--chat-max)]">
+        <div className="relative">
+          {slashOpen && (
+            <div className="material-strong anim-pop absolute inset-x-0 bottom-full z-40 mb-2 overflow-hidden rounded-2xl border border-border shadow-soft">
+              <CommandRows items={slashItems} active={slashIndex} onRun={(it) => it.run()} onHover={setSlashIndex} />
+            </div>
+          )}
+        </div>
         <div className={`material-strong flex flex-col rounded-2xl border shadow-soft transition-colors ${dragging ? 'border-dashed border-foreground/60' : 'border-border focus-within:border-foreground/30'}`}>
           <input
             ref={fileRef}
@@ -221,21 +256,36 @@ export function ChatComposer({ placeholder, busy, modelId, reasoning, onSend, on
                 .filter((f): f is File => f !== null);
               if (pasted.length) { e.preventDefault(); void addFiles(pasted); }
             }}
-            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void submit(); } }}
+            onKeyDown={(e) => {
+              // The `/` menu owns the arrows, Enter/Tab and Escape while it is up.
+              if (slashOpen) {
+                if (e.key === 'ArrowDown') { e.preventDefault(); setSlashIndex((i) => Math.min(i + 1, slashItems.length - 1)); return; }
+                if (e.key === 'ArrowUp') { e.preventDefault(); setSlashIndex((i) => Math.max(i - 1, 0)); return; }
+                if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); slashItems[slashIndex]?.run(); return; }
+                if (e.key === 'Escape') { e.preventDefault(); setInput(''); return; }
+              }
+              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void submit(); }
+            }}
             placeholder={placeholder}
             className="max-h-[160px] min-h-[42px] w-full resize-none border-0 bg-transparent px-3.5 pt-3 pb-1 text-[14px] leading-relaxed text-foreground outline-none placeholder:text-muted/60"
           />
 
           <div className="flex items-center justify-between gap-2 px-2 pt-1 pb-2">
             <div className="flex min-w-0 items-center gap-1">
-              <IconButton
-                label="attach files"
-                className="h-9 w-9 shrink-0"
-                disabled={busy || files.length >= MAX_FILES}
-                onClick={() => fileRef.current?.click()}
+              <button
+                ref={actionsAnchor}
+                type="button"
+                aria-label="add"
+                aria-haspopup="menu"
+                aria-expanded={actionsOpen}
+                onClick={() => setActionsOpen((v) => !v)}
+                className={`focus-ring grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-full border transition-colors ${actionsOpen ? 'border-border bg-background text-foreground' : 'border-transparent text-muted hover:bg-background hover:text-foreground'}`}
               >
-                <Paperclip size={14} />
-              </IconButton>
+                <Plus size={16} />
+              </button>
+              <Popover open={actionsOpen} anchor={actionsAnchor} onClose={() => setActionsOpen(false)} minWidth={240}>
+                <CommandRows items={actionItems} active={-1} onRun={(it) => { setActionsOpen(false); it.run(); }} onHover={() => {}} />
+              </Popover>
               <ComposerSettings modelId={modelId} reasoning={reasoning} onModelChange={onModelChange} onReasoningChange={onReasoningChange} />
               <span className="truncate px-1 font-mono text-[10px] text-muted">{hint}</span>
             </div>

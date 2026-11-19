@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Copy, X } from 'lucide-react';
+import { ChevronLeft, Copy, X } from 'lucide-react';
 import type { Agent, CreateKind, DrawerForm, View } from './types';
 import { emptyModel, emptyProject, emptyScript, emptySkill, emptyTool } from './types';
 import { useAgentsStore } from './hooks/useAgents';
@@ -48,6 +48,8 @@ import { UpdatePrompt } from './components/ui/UpdatePrompt';
 import { BrowserPanel } from './components/BrowserPanel';
 import { QuietTopbar } from './components/summon/QuietTopbar';
 import { AgentListSheet } from './components/summon/AgentList';
+import { Spotlight } from './components/summon/Spotlight';
+import { CommandCtx, type CommandContext } from './commands';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { useBrowserStore } from './hooks/useBrowser';
 import { toast } from './hooks/useToast';
@@ -294,8 +296,10 @@ export default function App() {
   }, []);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  // The calm shell's chat-list sheet (topbar history / agent pill).
+  // The calm shell's chat-list sheet (topbar history / agent pill) and the ⌘K
+  // spotlight.
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [spotlight, setSpotlight] = useState(false);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(() => localStorage.getItem('laos.onboarded') !== '1');
 
@@ -358,6 +362,14 @@ export default function App() {
   // The global hotkey toggles live voice mode; the system voices are the default
   // until Settings says otherwise.
   useEffect(() => onVoiceToggle(() => useVoice.getState().toggle()), []);
+  // ⌘K / Ctrl+K opens the spotlight (agents + commands).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setSpotlight((v) => !v); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   useEffect(() => {
     void getAppSettings().then((s) => useVoice.getState().setTtsMode(s.voiceTtsMode as 'auto' | 'system' | 'provider'));
   }, []);
@@ -375,10 +387,7 @@ export default function App() {
   // The stack holds views only — the selected agent persists on its own, so
   // stepping away from an agent window and back lands on the same agent.
   const [nav, setNav] = useState<{ stack: View[]; i: number }>({ stack: [legacy ? 'home' : 'manager'], i: 0 });
-  const rawView = nav.stack[nav.i];
-  // The calm shell only ever shows a conversation — any other destination is a
-  // sheet/pane in Phase 4. Until those exist, fall back to the lead agent's chat.
-  const view = legacy || rawView === 'agent' ? rawView : 'manager';
+  const view = nav.stack[nav.i];
   const setView = (v: View) => setNav((n) => (n.stack[n.i] === v ? n : { stack: [...n.stack.slice(0, n.i + 1), v], i: n.i + 1 }));
   const canBack = nav.i > 0;
   const canForward = nav.i < nav.stack.length - 1;
@@ -492,11 +501,25 @@ export default function App() {
     }
   };
 
+  // The command context every summon surface (/, +, ⌘K) runs against.
+  const cmdCtx: CommandContext = {
+    setView,
+    newChat: () => {
+      const a = panes.find((p) => p.id === selectedAgentId) ?? panes[0] ?? leadAgent;
+      if (a) void useManagerStore.getState().newSession(a.id, a.model);
+    },
+    attach: () => toast('drop a file or use the clip in the composer', 'info'),
+    voice: () => useVoice.getState().toggle(),
+    browser: toggleBrowser,
+    pickAgent: () => setHistoryOpen(true),
+  };
+
   return (
-    // The window drags from the Topbar alone — never from the whole shell. The
-    // shell used to carry app-drag with no-drag holes, but WebView2 v152 made
-    // app-region an inherited property, so glass's full-bleed ::before/::after
-    // frost layers inherited `drag` and covered every click as a window drag.
+    <CommandCtx.Provider value={cmdCtx}>
+    {/* The window drags from the Topbar alone — never from the whole shell. The
+    shell used to carry app-drag with no-drag holes, but WebView2 v152 made
+    app-region an inherited property, so glass's full-bleed ::before/::after
+    frost layers inherited `drag` and covered every click as a window drag. */}
     <div className="app-shell relative flex h-screen flex-col overflow-hidden">
       {legacy ? (
         <Topbar
@@ -522,6 +545,18 @@ export default function App() {
             if (a) void useManagerStore.getState().newSession(a.id, a.model);
           }}
         />
+      )}
+
+      {/* Calm shell: a not-yet-migrated destination (opened from / or ⌘K) needs a
+          way back to the conversation until Phase 5 turns these into sheets. */}
+      {!legacy && view !== 'manager' && view !== 'agent' && (
+        <button
+          type="button"
+          onClick={() => setView('manager')}
+          className="app-no-drag material-strong focus-ring absolute top-12 left-3 z-40 inline-flex items-center gap-1 rounded-full border border-border px-3 py-1.5 font-mono text-[11px] text-muted shadow-soft transition-colors hover:text-foreground"
+        >
+          <ChevronLeft className="h-3.5 w-3.5" /> back to chat
+        </button>
       )}
 
       <div className="flex min-h-0 flex-1">
@@ -719,6 +754,13 @@ export default function App() {
         selectedId={selectedAgentId ?? (view === 'manager' ? leadAgent?.id ?? null : null)}
         onPick={openAgent}
       />
+      <Spotlight
+        open={spotlight}
+        onClose={() => setSpotlight(false)}
+        agents={agents}
+        ctx={cmdCtx}
+        onOpenAgent={openAgent}
+      />
       <VoiceOverlay onOpenSettings={() => setView('settings')} />
       {textMenu && (
         <ContextMenuAt
@@ -743,5 +785,6 @@ export default function App() {
       )}
       {update && <UpdatePrompt info={update} onDismiss={() => setUpdate(null)} />}
     </div>
+    </CommandCtx.Provider>
   );
 }
