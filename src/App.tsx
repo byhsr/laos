@@ -87,8 +87,8 @@ const legacy = import.meta.env.DEV && new URLSearchParams(window.location.search
 
 // Destinations migrated to the shared Sheet (Phase 5). Each group adds its views
 // here; anything not yet migrated keeps rendering as a legacy pane until it is.
-const SHEET_VIEWS = new Set<View>(['settings', 'workshop']);
-const SHEET_TITLES: Partial<Record<View, string>> = { settings: 'settings', workshop: 'workshop' };
+const SHEET_VIEWS = new Set<View>(['settings', 'workshop', 'connections', 'telegram', 'memory', 'items']);
+const SHEET_TITLES: Partial<Record<View, string>> = { settings: 'settings', workshop: 'workshop', connections: 'connections', telegram: 'telegram', memory: 'memory', items: 'items' };
 
 // A split needs its own identity strip: which agent this column is, whether it is
 // the focused one, and how to close it. Only rendered once more than one window is
@@ -648,12 +648,20 @@ export default function App() {
             />
           </Pane>
           <Pane active={view === 'manager' || isSheet} label="manager"><ManagerView agents={agents} integrations={integrations} models={models} tools={tools} openConfigRequest={configRequest.id === leadAgent?.id ? configRequest.n : 0} /></Pane>
-          <Pane active={view === 'memory'} label="memory"><MemoryView /></Pane>
-          <Pane active={view === 'connections'} label="connections"><ConnectionsView integrations={integrations} /></Pane>
+          {legacy && (
+            <Pane active={view === 'memory'} label="memory"><MemoryView /></Pane>
+          )}
+          {legacy && (
+            <Pane active={view === 'connections'} label="connections"><ConnectionsView integrations={integrations} /></Pane>
+          )}
           <Pane active={view === 'tasks'} label="tasks"><TasksView agents={agents} /></Pane>
-          <Pane active={view === 'telegram'} label="telegram"><TelegramView /></Pane>
+          {legacy && (
+            <Pane active={view === 'telegram'} label="telegram"><TelegramView /></Pane>
+          )}
           <Pane active={view === 'terminal'} label="terminal"><TerminalView /></Pane>
-          <Pane active={view === 'items'} label="items"><ItemsView /></Pane>
+          {legacy && (
+            <Pane active={view === 'items'} label="items"><ItemsView /></Pane>
+          )}
           <Pane active={view === 'notifications'} label="notifications"><NotificationsView /></Pane>
           <Pane active={view === 'runs'} label="runs">
             <RunsConsole runs={runs} agents={agents} onOpenAgent={openAgent} onClear={clearRuns} />
@@ -784,6 +792,10 @@ export default function App() {
         width={520}
         bare
       >
+        {view === 'memory' && <MemoryView />}
+        {view === 'items' && <ItemsView />}
+        {view === 'connections' && <ConnectionsView integrations={integrations} />}
+        {view === 'telegram' && <TelegramView />}
         {view === 'workshop' && <WorkshopView {...workshopProps} />}
         {view === 'settings' && (
           <SettingsView
