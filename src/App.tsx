@@ -59,6 +59,7 @@ import { syncBrowserTheme } from './theme';
 import { VoiceOverlay } from './components/voice/VoiceOverlay';
 import { useActiveChat } from './hooks/useActiveChat';
 import { useManagerStore } from './hooks/useManager';
+import { useMemoryNotices } from './hooks/useMemoryNotices';
 import { useActivity } from './hooks/useActivity';
 import { useVoice } from './hooks/useVoice';
 import { useNotifications } from './hooks/useNotifications';
@@ -329,8 +330,11 @@ export default function App() {
   }), []);
 
   // The learning layer announces a pattern it noticed, so it reaches the user
-  // where they are rather than waiting for the Memory view to be opened.
-  useEffect(() => onBrainNotice((n) => toast(`${n.title} (${n.count})`, 'info')), []);
+  // where they are — a toast, plus a card in the thread it belongs to.
+  useEffect(() => onBrainNotice((n) => {
+    toast(`${n.title} (${n.count})`, 'info');
+    useMemoryNotices.getState().push(n);
+  }), []);
 
   // A background job shows in the chat's activity panel the moment it starts — and a
   // job the Manager handed to another agent also shows in the assigned agent's own

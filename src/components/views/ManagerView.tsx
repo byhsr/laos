@@ -21,6 +21,7 @@ import { ScribbleLayer } from '../chat/ScribbleLayer';
 import { useStickToBottom } from '../../hooks/useStickToBottom';
 import { MessageBubble } from '../chat/MessageBubble';
 import { EmptyChat } from '../chat/EmptyChat';
+import { CardLane } from '../chat/CardLane';
 import { ActivityPanel } from '../chat/ActivityPanel';
 import { ProgressiveEdge } from '../ui/ProgressiveEdge';
 import { ArtifactsMenu } from '../chat/ArtifactsMenu';
@@ -241,6 +242,7 @@ export function ManagerView({ agent, agents, integrations, models, tools, openCo
                   onKeep={m.role === 'assistant' ? () => keepReply(m.content) : undefined}
                 />
               ))}
+              <CardLane agentId={managerId} sessionId={sessionId} />
             </div>
           </div>
           {!atBottom && messages.length > 0 && (

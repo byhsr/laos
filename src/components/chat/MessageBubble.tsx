@@ -5,6 +5,7 @@ import { Markdown } from '../ui/Markdown';
 import { StreamIndicator } from '../ui/StreamIndicator';
 import { IconButton } from '../ui/Button';
 import { Bubble } from '../ui/Bubble';
+import { ResultCard } from './cards/Cards';
 import { toast } from '../../hooks/useToast';
 import { fadeUp } from '../../motion';
 import type { Attachment, ChatStep } from '../../types';
@@ -19,19 +20,24 @@ const fmtMs = (ms: number) => (ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000
 // send paths so the stored entry isn't empty either.
 export const EMPTY_REPLY = '(empty reply)';
 
-// Attachments ride with the turn, shown as they were sent — the same picture
-// back, not a filename.
+// Attachments ride with the turn, shown as they were sent — images as the same
+// picture back (a media card), everything else as a filename chip.
 function Attachments({ items, align = 'start' }: { items: Attachment[]; align?: 'start' | 'end' }) {
   if (items.length === 0) return null;
+  const images = items.filter((a) => a.mime.startsWith('image/'));
+  const files = items.filter((a) => !a.mime.startsWith('image/'));
   return (
-    <div className={`mb-1.5 flex flex-wrap gap-1.5 ${align === 'end' ? 'justify-end' : ''}`}>
-      {items.map((a, i) => (a.mime.startsWith('image/') ? (
-        <img key={i} src={`data:${a.mime};base64,${a.data}`} alt={a.name} className="max-h-44 max-w-[240px] rounded-xl border border-border object-cover" />
-      ) : (
-        <span key={i} className="flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 font-mono text-[10px] text-muted">
-          <FileText size={11} className="shrink-0" />{a.name}
-        </span>
-      )))}
+    <div className={`mb-1.5 flex flex-col gap-1.5 ${align === 'end' ? 'items-end' : 'items-start'}`}>
+      {images.length > 0 && <ResultCard items={images} />}
+      {files.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {files.map((a, i) => (
+            <span key={i} className="flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 font-mono text-[10px] text-muted">
+              <FileText size={11} className="shrink-0" />{a.name}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
