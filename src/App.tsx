@@ -44,6 +44,7 @@ import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { GHOST_BTN } from './components/ui/Button';
 import { AgentAvatar } from './components/ui/AgentAvatar';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
+import { Sheet } from './components/ui/Sheet';
 import { UpdatePrompt } from './components/ui/UpdatePrompt';
 import { BrowserPanel } from './components/BrowserPanel';
 import { QuietTopbar } from './components/summon/QuietTopbar';
@@ -83,6 +84,11 @@ const MAX_PANES = 3;
 // while the calm shell is built out. Dev-only, removed once the summon system
 // (Phase 4) covers every destination.
 const legacy = import.meta.env.DEV && new URLSearchParams(window.location.search).get('legacy') === '1';
+
+// Destinations migrated to the shared Sheet (Phase 5). Each group adds its views
+// here; anything not yet migrated keeps rendering as a legacy pane until it is.
+const SHEET_VIEWS = new Set<View>(['settings']);
+const SHEET_TITLES: Partial<Record<View, string>> = { settings: 'settings' };
 
 // A split needs its own identity strip: which agent this column is, whether it is
 // the focused one, and how to close it. Only rendered once more than one window is
@@ -388,6 +394,8 @@ export default function App() {
   // stepping away from an agent window and back lands on the same agent.
   const [nav, setNav] = useState<{ stack: View[]; i: number }>({ stack: [legacy ? 'home' : 'manager'], i: 0 });
   const view = nav.stack[nav.i];
+  // A migrated destination is shown in the shared Sheet, not as a full-bleed pane.
+  const isSheet = !legacy && SHEET_VIEWS.has(view);
   const setView = (v: View) => setNav((n) => (n.stack[n.i] === v ? n : { stack: [...n.stack.slice(0, n.i + 1), v], i: n.i + 1 }));
   const canBack = nav.i > 0;
   const canForward = nav.i < nav.stack.length - 1;
@@ -549,7 +557,7 @@ export default function App() {
 
       {/* Calm shell: a not-yet-migrated destination (opened from / or ⌘K) needs a
           way back to the conversation until Phase 5 turns these into sheets. */}
-      {!legacy && view !== 'manager' && view !== 'agent' && (
+      {!legacy && !isSheet && view !== 'manager' && view !== 'agent' && (
         <button
           type="button"
           onClick={() => setView('manager')}
@@ -619,7 +627,7 @@ export default function App() {
               onRunWorkflow={runWorkflow}
             />
           </Pane>
-          <Pane active={view === 'manager'} label="manager"><ManagerView agents={agents} integrations={integrations} models={models} tools={tools} openConfigRequest={configRequest.id === leadAgent?.id ? configRequest.n : 0} /></Pane>
+          <Pane active={view === 'manager' || isSheet} label="manager"><ManagerView agents={agents} integrations={integrations} models={models} tools={tools} openConfigRequest={configRequest.id === leadAgent?.id ? configRequest.n : 0} /></Pane>
           <Pane active={view === 'memory'} label="memory"><MemoryView /></Pane>
           <Pane active={view === 'connections'} label="connections"><ConnectionsView integrations={integrations} /></Pane>
           <Pane active={view === 'tasks'} label="tasks"><TasksView agents={agents} /></Pane>
@@ -653,16 +661,18 @@ export default function App() {
               onDeleteTool={async (id) => { await deleteTool(id); setTools((prev) => prev.filter((p) => p.id !== id)); setAgents((prev) => prev.map((a) => ({ ...a, toolIds: (a.toolIds ?? []).filter((t) => t !== id) }))); toast('tool deleted', 'success'); }}
             />
           </Pane>
-          <Pane active={view === 'settings'} label="settings">
-            <SettingsView
-              models={models}
-              onRerunOnboarding={() => setShowOnboarding(true)}
-              onAddModel={() => setDrawerForm({ kind: 'model', editing: emptyModel(), isNew: true })}
-              onEditModel={(m) => setDrawerForm({ kind: 'model', editing: m, isNew: false })}
-              onDeleteModel={deleteModel}
-              onNavigate={setView}
-            />
-          </Pane>
+          {legacy && (
+            <Pane active={view === 'settings'} label="settings">
+              <SettingsView
+                models={models}
+                onRerunOnboarding={() => setShowOnboarding(true)}
+                onAddModel={() => setDrawerForm({ kind: 'model', editing: emptyModel(), isNew: true })}
+                onEditModel={(m) => setDrawerForm({ kind: 'model', editing: m, isNew: false })}
+                onDeleteModel={deleteModel}
+                onNavigate={setView}
+              />
+            </Pane>
+          )}
           {/* Agent windows, one to three, side by side. A single window is the
               ordinary agent view and looks exactly as it always has; the identity
               strip only appears once the row is wider than one. */}
@@ -761,6 +771,25 @@ export default function App() {
         ctx={cmdCtx}
         onOpenAgent={openAgent}
       />
+      {/* Every migrated destination renders here — one sheet, content swapped. */}
+      <Sheet
+        open={isSheet}
+        onClose={() => setView('manager')}
+        title={SHEET_TITLES[view] ?? ''}
+        width={520}
+        bare
+      >
+        {view === 'settings' && (
+          <SettingsView
+            models={models}
+            onRerunOnboarding={() => setShowOnboarding(true)}
+            onAddModel={() => setDrawerForm({ kind: 'model', editing: emptyModel(), isNew: true })}
+            onEditModel={(m) => setDrawerForm({ kind: 'model', editing: m, isNew: false })}
+            onDeleteModel={deleteModel}
+            onNavigate={setView}
+          />
+        )}
+      </Sheet>
       <VoiceOverlay onOpenSettings={() => setView('settings')} />
       {textMenu && (
         <ContextMenuAt

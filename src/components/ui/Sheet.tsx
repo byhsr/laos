@@ -9,7 +9,7 @@ const FOCUSABLE = 'a[href],button:not([disabled]),textarea,input,select,[tabinde
 // sheet, both on the shared material surface, with the large-title header, a
 // trapped focus that is returned on close, and Escape/scrim dismissal. Content is
 // pushed inside it (via `back`), never opened as a stacked drawer.
-export function Sheet({ open, onClose, title, children, placement = 'right', width = 460, back, action, className = '' }: {
+export function Sheet({ open, onClose, title, children, placement = 'right', width = 460, back, action, bare = false, className = '' }: {
   open: boolean;
   onClose: () => void;
   title?: ReactNode;
@@ -18,6 +18,9 @@ export function Sheet({ open, onClose, title, children, placement = 'right', wid
   width?: number;
   back?: () => void;
   action?: ReactNode;
+  // When the child owns its own scrolling (a migrated view), the sheet body
+  // stops being a scroller so the two don't nest.
+  bare?: boolean;
   className?: string;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -62,7 +65,7 @@ export function Sheet({ open, onClose, title, children, placement = 'right', wid
         style={placement === 'right' ? { width: `min(92vw, ${width}px)` } : { maxHeight: '85vh' }}
       >
         <LargeTitleHeader title={title} scrollRef={scrollerRef} onBack={back} onClose={onClose} action={action} />
-        <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-6">
+        <div ref={scrollerRef} className={bare ? 'flex min-h-0 flex-1 flex-col px-3 pb-3' : 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-6'}>
           {children}
         </div>
       </div>
