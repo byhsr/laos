@@ -68,6 +68,47 @@
   /* One authored easing curve, reused everywhere */
   --ease-panel: cubic-bezier(0.2, 0, 0, 1);
 
+  /* -------------------------------------------------------------------------
+     Quiet chat — conversation-first additions.
+     The base two-plane system above is unchanged. These add the thread
+     measure, the material vocabulary, spring-friendly radii and the motion
+     scale. Values are mirrored in src/motion.ts; components consume them from
+     there (or as var()) — never as literals.
+  ------------------------------------------------------------------------- */
+  --color-chat-accent: #7d9ec4;
+  --color-chat-accent-foreground: #0d1116;
+
+  /* The thread's measure. */
+  --chat-max: 42rem;
+
+  /* Space scale. */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  /* Bubbles and floating panels. */
+  --radius-bubble: 18px;
+  --radius-2xl: 20px;
+
+  /* Materials — translucent floating surfaces derived from the chrome plane,
+     so they follow every theme for free. Solid under reduced transparency. */
+  --material: color-mix(in srgb, var(--color-surface) 72%, transparent);
+  --material-strong: color-mix(in srgb, var(--color-surface) 86%, transparent);
+  --blur-material: 20px;
+  --blur-edge: 12px;
+
+  /* Soft lift for floating panels and sheets (the only depth beyond planes). */
+  --shadow-soft: 0 10px 30px -12px rgb(0 0 0 / 0.45);
+
+  /* Motion scale — mirrored in src/motion.ts. */
+  --dur-fast: 0.14s;
+  --dur-base: 0.2s;
+  --dur-slow: 0.25s;
+  --ease-quiet: cubic-bezier(0.2, 0, 0, 1);
+
   --font-sans: 'Manrope', system-ui, sans-serif;
   --font-mono: 'DM Mono', monospace;
 }
@@ -326,6 +367,21 @@ html:root[data-theme="paper"] {
   animation: ip-pop 100ms var(--ease-panel) both;
 }
 
+/* Quiet chat — the material surface. A translucent, blurred panel drawn from
+   the chrome plane (see --material). Floating surfaces use this instead of a
+   solid surface + heavy shadow. */
+@utility material {
+  background-color: var(--material);
+  -webkit-backdrop-filter: blur(var(--blur-material)) saturate(140%);
+  backdrop-filter: blur(var(--blur-material)) saturate(140%);
+}
+
+@utility material-strong {
+  background-color: var(--material-strong);
+  -webkit-backdrop-filter: blur(var(--blur-material)) saturate(140%);
+  backdrop-filter: blur(var(--blur-material)) saturate(140%);
+}
+
 /* Overlay grammar — every full overlay, no exceptions. */
 @utility overlay-backdrop {
   position: fixed;
@@ -394,6 +450,44 @@ html:root[data-theme="paper"] {
   }
   /* Scale springs are not acceptable under reduced motion — opacity is. */
   button:active { scale: 1; }
+}
+
+/* Reduced transparency — floating materials fall back to a solid plane and the
+   frost is dropped, so a blurred panel never depends on its backdrop. */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --material: var(--color-surface);
+    --material-strong: var(--color-surface);
+  }
+  .material,
+  .material-strong,
+  .popover-shell,
+  .overlay-panel,
+  .sheet-surface {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+/* Switching theme fades the planes rather than snapping between them. */
+html,
+body {
+  transition:
+    background-color var(--dur-slow) var(--ease-quiet),
+    color var(--dur-slow) var(--ease-quiet);
+}
+
+/* Every scroller contains its own overscroll — the thread never rubber-bands the
+   whole window, and a pane never chains its scroll to the app shell. */
+html,
+body {
+  overscroll-behavior: none;
+  touch-action: manipulation;
+}
+.overflow-y-auto,
+.overflow-auto,
+.overflow-x-auto {
+  overscroll-behavior: contain;
 }
 
 /* ---------------------------------------------------------------------------

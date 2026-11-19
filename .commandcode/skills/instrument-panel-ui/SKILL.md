@@ -6,6 +6,10 @@ argument-hint: "[screen or component to design]"
 
 # Instrument Panel UI
 
+> **Superseded by [`quiet-chat-ui`](../quiet-chat-ui/SKILL.md).** The app is moving to a
+> conversation-first, calm-chat design. Keep this file for reference only; new UI follows
+> `quiet-chat-ui`. Slated for deletion at the end of the restructure.
+
 A dark-first design philosophy for technical tools. Chrome is dense and instrument-like; content is calm and full-bleed. Depth comes from two flat planes and hairline borders — not shadows. Hierarchy comes from brightness and surface fill — not color.
 
 Read this before writing UI. Everything below is a constraint, not a suggestion.
