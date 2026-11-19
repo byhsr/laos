@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, Copy, X } from 'lucide-react';
-import type { Agent, CreateKind, DrawerForm, View } from './types';
+import type { Agent, CreateKind, DrawerForm, Project, Script, Skill, Tool, View } from './types';
 import { emptyModel, emptyProject, emptyScript, emptySkill, emptyTool } from './types';
 import { useAgentsStore } from './hooks/useAgents';
 import { useRunsStore } from './hooks/useRuns';
@@ -87,8 +87,8 @@ const legacy = import.meta.env.DEV && new URLSearchParams(window.location.search
 
 // Destinations migrated to the shared Sheet (Phase 5). Each group adds its views
 // here; anything not yet migrated keeps rendering as a legacy pane until it is.
-const SHEET_VIEWS = new Set<View>(['settings']);
-const SHEET_TITLES: Partial<Record<View, string>> = { settings: 'settings' };
+const SHEET_VIEWS = new Set<View>(['settings', 'workshop']);
+const SHEET_TITLES: Partial<Record<View, string>> = { settings: 'settings', workshop: 'workshop' };
 
 // A split needs its own identity strip: which agent this column is, whether it is
 // the focused one, and how to close it. Only rendered once more than one window is
@@ -522,6 +522,26 @@ export default function App() {
     pickAgent: () => setHistoryOpen(true),
   };
 
+  // Workshop's props, shared by the legacy pane and the sheet.
+  const workshopProps = {
+    skills, scripts, projects, activeProjectId, tools, integrations,
+    onAddSkill: () => setDrawerForm({ kind: 'skill', editing: emptySkill(), isNew: true }),
+    onEditSkill: (s: Skill) => setDrawerForm({ kind: 'skill', editing: s, isNew: false }),
+    onDeleteSkill: async (id: string) => { await deleteSkill(id); setAgents((prev) => prev.map((a) => ({ ...a, skillIds: (a.skillIds ?? []).filter((s) => s !== id) }))); toast('skill deleted', 'success'); },
+    onImportSkill: () => setSkillTransfer('import'),
+    onExportSkill: () => setSkillTransfer('export'),
+    onAddScript: () => setDrawerForm({ kind: 'script', editing: emptyScript(), isNew: true }),
+    onEditScript: (s: Script) => setDrawerForm({ kind: 'script', editing: s, isNew: false }),
+    onDeleteScript: async (id: string) => { await deleteScript(id); toast('script deleted', 'success'); },
+    onAddProject: () => setDrawerForm({ kind: 'project', editing: emptyProject(), isNew: true }),
+    onEditProject: (p: Project) => setDrawerForm({ kind: 'project', editing: p, isNew: false }),
+    onDeleteProject: async (id: string) => { await deleteProject(id); toast('project deleted', 'success'); },
+    onSetActiveProject: setActiveProject,
+    onAddTool: () => setDrawerForm({ kind: 'tool', editing: emptyTool(), isNew: true }),
+    onEditTool: (t: Tool) => setDrawerForm({ kind: 'tool', editing: t, isNew: false }),
+    onDeleteTool: async (id: string) => { await deleteTool(id); setTools((prev) => prev.filter((p) => p.id !== id)); setAgents((prev) => prev.map((a) => ({ ...a, toolIds: (a.toolIds ?? []).filter((t) => t !== id) }))); toast('tool deleted', 'success'); },
+  };
+
   return (
     <CommandCtx.Provider value={cmdCtx}>
     {/* The window drags from the Topbar alone — never from the whole shell. The
@@ -641,26 +661,11 @@ export default function App() {
           <Pane active={view === 'usage'} label="usage">
             <UsageView runs={runs} agents={agents} onOpenAgent={openAgent} />
           </Pane>
-          <Pane active={view === 'workshop'} label="workshop">
-            <WorkshopView
-              skills={skills} scripts={scripts} projects={projects} activeProjectId={activeProjectId} tools={tools} integrations={integrations}
-              onAddSkill={() => setDrawerForm({ kind: 'skill', editing: emptySkill(), isNew: true })}
-              onEditSkill={(s) => setDrawerForm({ kind: 'skill', editing: s, isNew: false })}
-              onDeleteSkill={async (id) => { await deleteSkill(id); setAgents((prev) => prev.map((a) => ({ ...a, skillIds: (a.skillIds ?? []).filter((s) => s !== id) }))); toast('skill deleted', 'success'); }}
-              onImportSkill={() => setSkillTransfer('import')}
-              onExportSkill={() => setSkillTransfer('export')}
-              onAddScript={() => setDrawerForm({ kind: 'script', editing: emptyScript(), isNew: true })}
-              onEditScript={(s) => setDrawerForm({ kind: 'script', editing: s, isNew: false })}
-              onDeleteScript={async (id) => { await deleteScript(id); toast('script deleted', 'success'); }}
-              onAddProject={() => setDrawerForm({ kind: 'project', editing: emptyProject(), isNew: true })}
-              onEditProject={(p) => setDrawerForm({ kind: 'project', editing: p, isNew: false })}
-              onDeleteProject={async (id) => { await deleteProject(id); toast('project deleted', 'success'); }}
-              onSetActiveProject={setActiveProject}
-              onAddTool={() => setDrawerForm({ kind: 'tool', editing: emptyTool(), isNew: true })}
-              onEditTool={(t) => setDrawerForm({ kind: 'tool', editing: t, isNew: false })}
-              onDeleteTool={async (id) => { await deleteTool(id); setTools((prev) => prev.filter((p) => p.id !== id)); setAgents((prev) => prev.map((a) => ({ ...a, toolIds: (a.toolIds ?? []).filter((t) => t !== id) }))); toast('tool deleted', 'success'); }}
-            />
-          </Pane>
+          {legacy && (
+            <Pane active={view === 'workshop'} label="workshop">
+              <WorkshopView {...workshopProps} />
+            </Pane>
+          )}
           {legacy && (
             <Pane active={view === 'settings'} label="settings">
               <SettingsView
@@ -779,6 +784,7 @@ export default function App() {
         width={520}
         bare
       >
+        {view === 'workshop' && <WorkshopView {...workshopProps} />}
         {view === 'settings' && (
           <SettingsView
             models={models}
