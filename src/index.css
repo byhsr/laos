@@ -1,6 +1,5 @@
-/* Fonts must be the very first at-rule — an @import nested inside a layer is
-   ignored by browsers, which would silently drop the webfonts. */
-@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700&display=swap');
+/* The Geist webfonts are linked from index.html (preconnect + stylesheet) rather
+   than @import'd here, so they no longer block this stylesheet from parsing. */
 @import "tailwindcss";
 @import "./styles.css" layer(base);
 
@@ -81,6 +80,11 @@
   /* The thread's measure. */
   --chat-max: 42rem;
 
+  /* The island bar's pill radius and its reserved height. Chat content is
+     padded by --island-h so nothing sits under the island. */
+  --radius-island: 22px;
+  --island-h: 44px;
+
   /* Space scale. */
   --space-1: 0.25rem;
   --space-2: 0.5rem;
@@ -108,9 +112,15 @@
   --dur-base: 0.2s;
   --dur-slow: 0.25s;
   --ease-quiet: cubic-bezier(0.2, 0, 0, 1);
+  /* The one overshooting curve for living-chat surfaces (the island morph, a
+     space sliding up). Additive to --ease-quiet, never a replacement. */
+  --ease-alive: cubic-bezier(0.3, 1.4, 0.5, 1);
 
-  --font-sans: 'Manrope', system-ui, sans-serif;
-  --font-mono: 'DM Mono', monospace;
+  --font-sans: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* Brand/display only — a pixel face for short, loud moments (the island name,
+     a widget label). Not for body copy. */
+  --font-pixel: 'Geist Pixel', 'Geist Mono', ui-monospace, monospace;
 }
 
 /* Same two-plane logic, mirrored. The accent does not change. */
@@ -494,6 +504,8 @@ html:root[data-theme="paper"] {
 @keyframes ip-toast { from { opacity: 0; translate: 0 -12px; } to { opacity: 1; translate: 0 0; } }
 @keyframes ip-rise { from { opacity: 0; translate: 0 12px; } to { opacity: 1; translate: 0 0; } }
 @keyframes ip-sheet-up { from { opacity: 0; translate: 0 24px; } to { opacity: 1; translate: 0 0; } }
+/* A space rises from below the centre pane to sit over the chat. */
+@keyframes ip-space-up { from { opacity: 0; translate: 0 105%; } to { opacity: 1; translate: 0 0; } }
 @keyframes activity-burst {
   from { box-shadow: 0 0 0 0 rgba(140, 140, 140, 0.55); }
   to { box-shadow: 0 0 0 12px rgba(140, 140, 140, 0); }

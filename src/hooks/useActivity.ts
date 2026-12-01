@@ -26,12 +26,24 @@ export type ActivityItem = {
 
 const OPEN_KEY = 'laos.activity.open';
 const WIDTH_KEY = 'laos.activityWidth';
+const TAB_KEY = 'laos.rightPanelTab';
 export const MIN_WIDTH = 260;
 export const MAX_WIDTH = 900;
 const DEFAULT_WIDTH = 360;
 const MAX_ITEMS = 20;
 
+// The right pane's faces: the live job activity, plus the agent's secondary
+// panels (previously the ⋯ menu's tabs) — the canvas is gone.
+export type RightTab = 'activity' | 'config' | 'runs' | 'info' | 'scratchpad' | 'history';
+const RIGHT_TABS: RightTab[] = ['activity', 'config', 'runs', 'info', 'scratchpad', 'history'];
+
 const readOpen = () => { try { return localStorage.getItem(OPEN_KEY) === '1'; } catch { return false; } };
+const readTab = (): RightTab => {
+  try {
+    const v = localStorage.getItem(TAB_KEY);
+    return v && (RIGHT_TABS as string[]).includes(v) ? (v as RightTab) : 'activity';
+  } catch { return 'activity'; }
+};
 const readWidth = () => {
   try {
     const v = Number(localStorage.getItem(WIDTH_KEY));
@@ -50,9 +62,11 @@ type ActivityState = {
   items: ActivityItem[];
   open: boolean;
   width: number;
+  tab: RightTab;
   setOpen: (open: boolean) => void;
   toggle: () => void;
   setWidth: (w: number) => void;
+  setTab: (t: RightTab) => void;
   startTurn: (agentId: string, sessionId: string, title: string) => string;
   stepTurn: (id: string, ev: StreamStep) => void;
   endTurn: (id: string, failed?: boolean) => void;
@@ -75,6 +89,7 @@ export const useActivity = create<ActivityState>((set, get) => ({
   items: [],
   open: readOpen(),
   width: readWidth(),
+  tab: readTab(),
 
   setOpen: (open) => {
     write(OPEN_KEY, open ? '1' : '0');
@@ -85,6 +100,10 @@ export const useActivity = create<ActivityState>((set, get) => ({
     const width = Math.max(MIN_WIDTH, Math.min(Math.round(w), MAX_WIDTH));
     write(WIDTH_KEY, String(width));
     set({ width });
+  },
+  setTab: (tab) => {
+    write(TAB_KEY, tab);
+    set({ tab });
   },
 
   startTurn: (agentId, sessionId, title) => {

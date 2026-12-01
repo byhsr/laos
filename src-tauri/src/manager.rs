@@ -265,6 +265,9 @@ pub(crate) fn build_manager_system_prompt(conn: &Connection, name: &str, mcp_too
   // Manager stops filing preferences and todos as knowledge-base docs.
   let routing = crate::routing::ROUTING_RULES;
 
+  // Inline widgets, taught only when the feature is on.
+  let widget_note = if crate::app_settings::live_widgets_conn(conn) { crate::widgets::WIDGET_NOTE } else { "" };
+
   Ok(format!(
     "You are {name}, the lead agent of a real, running agent workspace application. You are NOT a simulated or virtual entity â€” you have real tools and real effects on the user's machine.\n\n\
      You can actually do these things right now (do not claim you cannot):\n{tool_list}\n\
@@ -276,7 +279,7 @@ pub(crate) fn build_manager_system_prompt(conn: &Connection, name: &str, mcp_too
      - Creating an agent requires NO credentials. Do not ask the user for API keys or 'file access credentials' when creating an agent â€” file access is just a permission value in the create_agent call.\n\
      - Never store secrets (API keys/tokens) without the user's explicit approval in the confirmation popup.\n\
      - Delegate domain work to agents rather than doing it inline. Anything time-consuming (research, running commands, multi-step work) goes to a task: 'delegate_task' returns immediately and its result is delivered back to you when it finishes — never wait for it, never say you'll 'check' later, and never claim the work is done before you have the result.\n\n\
-     Workspace context:\n{context}\n\n{skills}{memory_note}{pc_note}{browser_note}{identity}{routing}\
+     Workspace context:\n{context}\n\n{skills}{memory_note}{pc_note}{browser_note}{identity}{routing}{widget_note}\
      Return a concise, helpful reply to the user."
   , identity = crate::app_settings::identity_prompt(conn)))
 }

@@ -92,6 +92,19 @@ pub(crate) fn autonomy(app: &AppHandle) -> bool {
   db(app).ok().map(|c| flag(get(&c, "autonomy"), true)).unwrap_or(true)
 }
 
+/// When on, agents may answer with inline widgets (a fenced `widget` block the UI
+/// renders in a sandboxed frame) — the system prompt teaches the format only when
+/// this is on, so turning it off falls back to plain text.
+pub(crate) fn live_widgets(app: &AppHandle) -> bool {
+  db(app).ok().map(|c| flag(get(&c, "live_widgets"), true)).unwrap_or(true)
+}
+
+/// The same flag read straight off a connection (for the Manager prompt, which
+/// builds from a `Connection`, not an `AppHandle`).
+pub(crate) fn live_widgets_conn(conn: &Connection) -> bool {
+  flag(get(conn, "live_widgets"), true)
+}
+
 /// Shell launched when a session starts without an explicit command (`/cli`, new
 /// terminals). Empty/unset falls back to the platform default (cmd / sh).
 pub(crate) fn default_shell(app: &AppHandle) -> String {
@@ -125,6 +138,7 @@ pub fn get_app_settings(app: AppHandle) -> Result<Value, String> {
     "defaultShell": default_shell(&app),
     "cliShortcuts": cli_shortcuts(&conn),
     "autonomy": autonomy(&app),
+    "liveWidgets": live_widgets(&app),
     // Voice + notifications. The hotkey default lives in voice::DEFAULT_HOTKEY;
     // an empty value means the global hotkey is off.
     "desktopNotifications": flag(get(&conn, "desktop_notifications"), true),
@@ -151,6 +165,12 @@ pub fn set_voice_tts_mode(app: AppHandle, mode: String) -> Result<(), String> {
 pub fn set_autonomy(app: AppHandle, enabled: bool) -> Result<(), String> {
   let conn = db(&app)?;
   set(&conn, "autonomy", if enabled { "1" } else { "0" })
+}
+
+#[tauri::command]
+pub fn set_live_widgets(app: AppHandle, enabled: bool) -> Result<(), String> {
+  let conn = db(&app)?;
+  set(&conn, "live_widgets", if enabled { "1" } else { "0" })
 }
 
 #[tauri::command]

@@ -8,10 +8,10 @@ import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { FIELD_LABEL_CLS, GROUP_LABEL_CLS, INPUT_CLS } from '../ui/Input';
 import { Select } from '../ui/Select';
-import { tabCls } from '../ui/tabs';
 import { toast } from '../../hooks/useToast';
-import { appVersion, checkForUpdate, getAppSettings, getIdentity, setIdentity, setRunInBackground, setLaunchAtLogin, setAutonomy, setDesktopNotifications, setVoiceHotkey, setVoiceTtsMode, type Identity, type UpdateInfo } from '../../runtime';
+import { appVersion, checkForUpdate, getAppSettings, getIdentity, setIdentity, setRunInBackground, setLaunchAtLogin, setAutonomy, setLiveWidgets, setDesktopNotifications, setVoiceHotkey, setVoiceTtsMode, type Identity, type UpdateInfo } from '../../runtime';
 import { Checkbox } from '../ui/Checkbox';
+import { useWidgets } from '../../hooks/useWidgets';
 import { HotkeyField, prettyAccelerator } from '../ui/HotkeyField';
 import { saveTtsPrefs, ttsPrefs } from '../../voice/tts';
 import { useVoice } from '../../hooks/useVoice';
@@ -31,19 +31,38 @@ const TIMEZONES: string[] = (() => {
   return ['Asia/Kolkata', ...all.filter((z) => z !== 'Asia/Kolkata')];
 })();
 
-type SettingsTab = 'general' | 'models' | 'providers';
+// Each settings subsection is its own entry in the side pane. The right column
+// shows the one that's selected; the window never grows a wall of scroll.
+type SettingsSection =
+  | 'theme' | 'colours' | 'glass' | 'identity' | 'autonomy' | 'voice'
+  | 'notifications' | 'widgets' | 'background' | 'updates' | 'app' | 'models' | 'providers';
 
-const TABS: { key: SettingsTab; label: string }[] = [
-  { key: 'general', label: 'general' },
+const SECTIONS: { key: SettingsSection; label: string }[] = [
+  { key: 'theme', label: 'theme' },
+  { key: 'colours', label: 'colours' },
+  { key: 'glass', label: 'glass' },
+  { key: 'identity', label: 'you & assistant' },
+  { key: 'autonomy', label: 'autonomy' },
+  { key: 'voice', label: 'voice' },
+  { key: 'notifications', label: 'notifications' },
+  { key: 'widgets', label: 'live widgets' },
+  { key: 'background', label: 'background' },
+  { key: 'updates', label: 'updates' },
+  { key: 'app', label: 'app' },
   { key: 'models', label: 'models' },
   { key: 'providers', label: 'providers' },
 ];
+
+const NAV_ROW = (active: boolean) =>
+  `focus-ring mb-0.5 flex w-full cursor-pointer items-center rounded-lg border px-2.5 py-1.5 text-left font-mono text-[11px] lowercase transition-colors ${
+    active ? 'border-border bg-background text-foreground' : 'border-transparent text-muted hover:bg-background hover:text-foreground'
+  }`;
 
 export function SettingsView({ models, onRerunOnboarding, onAddModel, onEditModel, onDeleteModel }: {
   models: ModelConfig[]; onRerunOnboarding: () => void;
   onAddModel: () => void; onEditModel: (m: ModelConfig) => void; onDeleteModel: (id: string) => Promise<void>;
 }) {
-  const [tab, setTab] = useState<SettingsTab>('general');
+  const [section, setSection] = useState<SettingsSection>('theme');
   const [version, setVersion] = useState('');
   const [checking, setChecking] = useState(false);
   const [found, setFound] = useState<UpdateInfo | null>(null);
@@ -52,6 +71,7 @@ export function SettingsView({ models, onRerunOnboarding, onAddModel, onEditMode
   const [login, setLogin] = useState(false);
   const [autonomy, setAutonomyOn] = useState(true);
   const [notify, setNotify] = useState(true);
+  const [liveWidgets, setLiveWidgetsOn] = useState(true);
   const [hotkey, setHotkey] = useState('CommandOrControl+Shift+Space');
   const [ttsMode, setTtsModeState] = useState<'auto' | 'system' | 'provider'>('auto');
   const [sysVoices, setSysVoices] = useState<SpeechSynthesisVoice[]>([]);
@@ -77,6 +97,8 @@ export function SettingsView({ models, onRerunOnboarding, onAddModel, onEditMode
     getAppSettings().then((s) => {
       setBg(s.runInBackground); setLogin(s.launchAtLogin); setAutonomyOn(s.autonomy);
       setNotify(s.desktopNotifications); setHotkey(s.voiceHotkey);
+      setLiveWidgetsOn(s.liveWidgets);
+      useWidgets.getState().setLiveEnabled(s.liveWidgets);
       setTtsModeState((s.voiceTtsMode as 'auto' | 'system' | 'provider') ?? 'auto');
     });
   }, []);
@@ -126,6 +148,15 @@ export function SettingsView({ models, onRerunOnboarding, onAddModel, onEditMode
       await setDesktopNotifications(next);
       toast(next ? 'desktop notifications on' : 'desktop notifications off', 'success');
     } catch (e) { setNotify(!next); toast(typeof e === 'string' ? e : 'could not save', 'error'); }
+  };
+
+  const toggleLiveWidgets = async (next: boolean) => {
+    setLiveWidgetsOn(next);
+    useWidgets.getState().setLiveEnabled(next);
+    try {
+      await setLiveWidgets(next);
+      toast(next ? 'agents may reply with live widgets' : 'widgets render as plain code', 'success');
+    } catch (e) { setLiveWidgetsOn(!next); useWidgets.getState().setLiveEnabled(!next); toast(typeof e === 'string' ? e : 'could not save', 'error'); }
   };
 
   // The backend parses and registers the accelerator; a clash comes back as an
@@ -182,17 +213,14 @@ export function SettingsView({ models, onRerunOnboarding, onAddModel, onEditMode
     }
   };
 
-  return (
-    <div className="flex h-full flex-col">
-      {/* No view title — the header row carries only the tabs. */}
-      <div className="mb-4 flex shrink-0 flex-wrap items-center justify-end gap-1">
-        {TABS.map((t) => (
-          <button key={t.key} className={tabCls(tab === t.key)} onClick={() => setTab(t.key)}>{t.label}</button>
-        ))}
-      </div>
+  // Glass is only meaningful for the glass theme, so its entry hides otherwise.
+  const sections = SECTIONS.filter((s) => s.key !== 'glass' || theme === 'glass');
+  const current = sections.some((s) => s.key === section) ? section : 'theme';
 
-      <div className={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto ${tab === 'general' ? '' : 'hidden'}`}>
-        <div className="grid gap-3">
+  const content = (() => {
+    switch (current) {
+      case 'theme':
+        return (
           <Card className="hover:bg-surface">
             <h3 className="m-0 font-mono text-xs lowercase text-foreground">theme</h3>
             <p className="mt-1 mb-4 text-[12px] leading-[1.65] text-muted">Local-first agent workspace. Runs are recorded locally; agents are isolated per home directory.</p>
@@ -216,7 +244,10 @@ export function SettingsView({ models, onRerunOnboarding, onAddModel, onEditMode
               ))}
             </div>
           </Card>
+        );
 
+      case 'colours':
+        return (
           <Card className="hover:bg-surface">
             <div className="flex items-start justify-between gap-2">
               <h3 className="m-0 font-mono text-xs lowercase text-foreground">colours</h3>
@@ -248,44 +279,48 @@ export function SettingsView({ models, onRerunOnboarding, onAddModel, onEditMode
               </div>
             </Section>
           </Card>
+        );
 
-          {theme === 'glass' && (
-            <Card className="hover:bg-surface">
-              <h3 className="m-0 font-mono text-xs lowercase text-foreground">glass</h3>
-              <p className="mt-1 mb-3.5 text-[12px] leading-[1.65] text-muted">
-                How the glass theme looks — a backdrop image behind the frost, and how heavy the frost reads.
-              </p>
-              <div className="grid gap-3">
-                <div>
-                  <span className={FIELD_LABEL_CLS}>backdrop image</span>
-                  <div className="flex items-center gap-2">
-                    <span
-                      aria-hidden
-                      className="h-10 w-16 shrink-0 rounded border border-border bg-background bg-cover bg-center"
-                      style={glassImage ? { backgroundImage: `url("${glassImage}")` } : undefined}
-                    />
-                    <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-muted">
-                      {glassImage ? (glassImage.startsWith('data:') ? 'uploaded image' : glassImage) : 'the built-in backdrop'}
-                    </span>
-                    <input ref={glassFileRef} type="file" accept="image/*" className="hidden" onChange={pickGlassImage} />
-                    <Button onClick={() => glassFileRef.current?.click()}>choose</Button>
-                    {glassImage && <Button onClick={() => setGlassImage('')}>clear</Button>}
-                  </div>
-                </div>
-
-                <div>
-                  <span className={FIELD_LABEL_CLS}>frost</span>
-                  <Slider percent value={glassBlur} ariaLabel="frost" onChange={setGlassBlur} />
-                </div>
-
-                <div>
-                  <span className={FIELD_LABEL_CLS}>tint</span>
-                  <Slider value={String(glassTint)} stops={GLASS_TINT_STOPS} ariaLabel="tint" onChange={(v) => setGlassTint(Number(v))} />
+      case 'glass':
+        return (
+          <Card className="hover:bg-surface">
+            <h3 className="m-0 font-mono text-xs lowercase text-foreground">glass</h3>
+            <p className="mt-1 mb-3.5 text-[12px] leading-[1.65] text-muted">
+              How the glass theme looks — a backdrop image behind the frost, and how heavy the frost reads.
+            </p>
+            <div className="grid gap-3">
+              <div>
+                <span className={FIELD_LABEL_CLS}>backdrop image</span>
+                <div className="flex items-center gap-2">
+                  <span
+                    aria-hidden
+                    className="h-10 w-16 shrink-0 rounded border border-border bg-background bg-cover bg-center"
+                    style={glassImage ? { backgroundImage: `url("${glassImage}")` } : undefined}
+                  />
+                  <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-muted">
+                    {glassImage ? (glassImage.startsWith('data:') ? 'uploaded image' : glassImage) : 'the built-in backdrop'}
+                  </span>
+                  <input ref={glassFileRef} type="file" accept="image/*" className="hidden" onChange={pickGlassImage} />
+                  <Button onClick={() => glassFileRef.current?.click()}>choose</Button>
+                  {glassImage && <Button onClick={() => setGlassImage('')}>clear</Button>}
                 </div>
               </div>
-            </Card>
-          )}
 
+              <div>
+                <span className={FIELD_LABEL_CLS}>frost</span>
+                <Slider percent value={glassBlur} ariaLabel="frost" onChange={setGlassBlur} />
+              </div>
+
+              <div>
+                <span className={FIELD_LABEL_CLS}>tint</span>
+                <Slider value={String(glassTint)} stops={GLASS_TINT_STOPS} ariaLabel="tint" onChange={(v) => setGlassTint(Number(v))} />
+              </div>
+            </div>
+          </Card>
+        );
+
+      case 'identity':
+        return (
           <Card className="hover:bg-surface">
             <h3 className="m-0 font-mono text-xs lowercase text-foreground">you &amp; your assistant</h3>
             <p className="mt-1 mb-3.5 text-[12px] leading-[1.65] text-muted">
@@ -332,7 +367,10 @@ export function SettingsView({ models, onRerunOnboarding, onAddModel, onEditMode
             </div>
             <div className="mt-4"><Button variant="primary" onClick={() => void saveWho()}>save</Button></div>
           </Card>
+        );
 
+      case 'autonomy':
+        return (
           <Card className="hover:bg-surface">
             <h3 className="m-0 font-mono text-xs lowercase text-foreground">autonomy</h3>
             <p className="mt-1 mb-3.5 text-[12px] leading-[1.65] text-muted">
@@ -340,7 +378,10 @@ export function SettingsView({ models, onRerunOnboarding, onAddModel, onEditMode
             </p>
             <Checkbox checked={autonomy} onChange={toggleAutonomy} label="autonomous — don't ask before each action" />
           </Card>
+        );
 
+      case 'voice':
+        return (
           <Card className="hover:bg-surface">
             <h3 className="m-0 font-mono text-xs lowercase text-foreground">voice</h3>
             <p className="mt-1 mb-3.5 text-[12px] leading-[1.65] text-muted">
@@ -403,7 +444,10 @@ export function SettingsView({ models, onRerunOnboarding, onAddModel, onEditMode
               </p>
             </div>
           </Card>
+        );
 
+      case 'notifications':
+        return (
           <Card className="hover:bg-surface">
             <h3 className="m-0 font-mono text-xs lowercase text-foreground">notifications</h3>
             <p className="mt-1 mb-3.5 text-[12px] leading-[1.65] text-muted">
@@ -412,7 +456,22 @@ export function SettingsView({ models, onRerunOnboarding, onAddModel, onEditMode
             </p>
             <Checkbox checked={notify} onChange={toggleNotify} label="desktop notifications" />
           </Card>
+        );
 
+      case 'widgets':
+        return (
+          <Card className="hover:bg-surface">
+            <h3 className="m-0 font-mono text-xs lowercase text-foreground">live widgets</h3>
+            <p className="mt-1 mb-3.5 text-[12px] leading-[1.65] text-muted">
+              Let agents answer with UI — charts, infographics, mini tools — rendered inline in a sandboxed frame and
+              pinnable to the canvas. Off falls back to plain text.
+            </p>
+            <Checkbox checked={liveWidgets} onChange={toggleLiveWidgets} label="agents may reply with live widgets" />
+          </Card>
+        );
+
+      case 'background':
+        return (
           <Card className="hover:bg-surface">
             <h3 className="m-0 font-mono text-xs lowercase text-foreground">background</h3>
             <p className="mt-1 mb-3.5 text-[12px] leading-[1.65] text-muted">
@@ -423,7 +482,10 @@ export function SettingsView({ models, onRerunOnboarding, onAddModel, onEditMode
               <Checkbox checked={login} onChange={toggleLogin} label="launch at login" />
             </div>
           </Card>
+        );
 
+      case 'updates':
+        return (
           <Card className="hover:bg-surface">
             <h3 className="m-0 font-mono text-xs lowercase text-foreground">updates</h3>
             <p className="mt-1 mb-3.5 text-[12px] leading-[1.65] text-muted">
@@ -433,21 +495,37 @@ export function SettingsView({ models, onRerunOnboarding, onAddModel, onEditMode
               {checking ? 'checking…' : 'check for updates'}
             </Button>
           </Card>
+        );
 
+      case 'app':
+        return (
           <Card className="hover:bg-surface">
             <h3 className="m-0 font-mono text-xs lowercase text-foreground">app</h3>
             <p className="mt-1 mb-3.5 text-[12px] leading-[1.65] text-muted">Run the first-run setup again to re-name the lead agent and re-pick its model.</p>
             <Button icon={<Sparkles size={12} />} onClick={onRerunOnboarding}>re-run onboarding</Button>
           </Card>
-        </div>
-      </div>
+        );
 
-      <div className={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto ${tab === 'models' ? '' : 'hidden'}`}>
-        <ModelsView models={models} onAdd={onAddModel} onEdit={onEditModel} onDelete={onDeleteModel} />
-      </div>
+      case 'models':
+        return <ModelsView models={models} onAdd={onAddModel} onEdit={onEditModel} onDelete={onDeleteModel} />;
 
-      <div className={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto ${tab === 'providers' ? '' : 'hidden'}`}>
-        <ProvidersView />
+      case 'providers':
+        return <ProvidersView />;
+    }
+  })();
+
+  return (
+    <div className="flex h-full min-h-0">
+      <nav aria-label="settings sections" className="flex w-[168px] shrink-0 flex-col overflow-y-auto overscroll-contain border-r border-border px-2 py-2">
+        {sections.map((s) => (
+          <button key={s.key} type="button" className={`${NAV_ROW(current === s.key)} cursor-pointer`} onClick={() => setSection(s.key)}>
+            {s.label}
+          </button>
+        ))}
+      </nav>
+
+      <div className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-4">
+        <div className="mx-auto w-full max-w-[720px]">{content}</div>
       </div>
 
       {found && <UpdatePrompt info={found} onDismiss={() => setFound(null)} />}

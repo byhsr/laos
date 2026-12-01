@@ -9,12 +9,12 @@ import { Card } from '../ui/Card';
 import { StatusTag } from '../ui/Status';
 import { FIELD_LABEL_CLS, INPUT_CLS, PROSE_CLS } from '../ui/Input';
 
-export function TasksView({ agents }: { agents: Agent[] }) {
+export function TasksView({ agents, filterAgentId }: { agents: Agent[]; filterAgentId?: string }) {
   const tasks = useTasksStore((s) => s.tasks);
   const loadTasks = useTasksStore((s) => s.loadTasks);
   const runTask = useTasksStore((s) => s.runTask);
   const cancelTask = useTasksStore((s) => s.cancelTask);
-  const [agentId, setAgentId] = useState('');
+  const [agentId, setAgentId] = useState(filterAgentId ?? '');
   const [input, setInput] = useState('');
   const [context, setContext] = useState('');
 

@@ -1,22 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, AudioLines, FileText, Mic, Paperclip, Pause, Plus, Square, Trash2, X } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ArrowUp, AudioLines, FileText, Paperclip, Pause, Plus, Square, Trash2, X } from 'lucide-react';
 import { IconButton } from '../ui/Button';
 import { ContextMenu } from '../ui/ContextMenu';
 import { Popover } from '../ui/PopoverPanel';
 import { CommandRows, type PaletteItem } from '../summon/CommandRows';
-import { ComposerSettings } from './ComposerSettings';
-import { resetMicrophonePermission } from '../../runtime';
 import { matchCommands, useCommands } from '../../commands';
-import type { Attachment, Reasoning } from '../../types';
+import type { Attachment } from '../../types';
 
 // The chat composer, shared by the lead agent and every agent window so the two
 // can't drift. It floats over the message log as a material pill rather than
 // taking an in-flow row, and grows with its content up to a cap.
 //
-// One action button morphs with state: a mic when there's nothing to send, the
-// send arrow when there is, and a stop while a turn is running. The "+" holds
-// every per-turn setting (model, reasoning); media can be dropped, pasted, or
-// picked with the clip and rides with the turn.
+// The one action button is the send arrow when there's something to send, and a
+// stop while a turn is running. The "+" holds attach and the shared commands;
+// model/reasoning now live in the right-hand panel.
 const MAX_FILES = 4;
 const MAX_BYTES = 6 * 1024 * 1024;
 // A voice note is larger per second than a screenshot, so audio gets its own cap
@@ -44,14 +41,10 @@ function readAttachment(file: File): Promise<Attachment | null> {
   });
 }
 
-export function ChatComposer({ placeholder, busy, modelId, reasoning, onSend, onModelChange, onReasoningChange, onCancel }: {
+export function ChatComposer({ placeholder, busy, onSend, onCancel }: {
   placeholder: string;
   busy: boolean;
-  modelId: string;
-  reasoning: Reasoning;
   onSend: (text: string, attachments: Attachment[]) => void | Promise<void>;
-  onModelChange: (modelId: string) => void;
-  onReasoningChange: (reasoning: Reasoning) => void;
   onCancel?: (action: 'pause' | 'delete') => void;
 }) {
   const [input, setInput] = useState('');
@@ -60,10 +53,6 @@ export function ChatComposer({ placeholder, busy, modelId, reasoning, onSend, on
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const [recording, setRecording] = useState(false);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  // The `+` action menu, and the inline `/` command menu.
   const [actionsOpen, setActionsOpen] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
   const actionsAnchor = useRef<HTMLButtonElement>(null);
@@ -90,55 +79,6 @@ export function ChatComposer({ placeholder, busy, modelId, reasoning, onSend, on
     setNotice(skipped > 0 ? `${skipped} file${skipped === 1 ? '' : 's'} skipped — too large` : undefined);
   };
 
-  // Asks for the microphone. The webview remembers a denied permission per
-  // origin, so a refusal is cleared once (restoring the prompt) and retried; a
-  // second refusal is reported instead of leaving the button dead.
-  const openMicrophone = async (): Promise<MediaStream | null> => {
-    try {
-      return await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch (e) {
-      if ((e as DOMException)?.name !== 'NotAllowedError') { setNotice('microphone unavailable'); return null; }
-      await resetMicrophonePermission();
-      try {
-        return await navigator.mediaDevices.getUserMedia({ audio: true });
-      } catch {
-        setNotice('microphone blocked — allow it in Windows Settings → Privacy → Microphone');
-        return null;
-      }
-    }
-  };
-
-  // A voice note is captured with MediaRecorder and attached like any file, so it
-  // flows through the same transcription path. The mic is released on unmount.
-  const startRecording = async () => {
-    if (busy || files.length >= MAX_FILES) return;
-    const stream = await openMicrophone();
-    if (!stream) return;
-    const recorder = new MediaRecorder(stream);
-    chunksRef.current = [];
-    recorder.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
-    recorder.onstop = () => {
-      stream.getTracks().forEach((t) => t.stop());
-      const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
-      if (blob.size > 0) void addFiles([new File([blob], 'voice-note.webm', { type: blob.type })]);
-    };
-    recorderRef.current = recorder;
-    recorder.start();
-    setRecording(true);
-  };
-
-  const stopRecording = () => {
-    recorderRef.current?.stop();
-    recorderRef.current = null;
-    setRecording(false);
-  };
-
-  // Release the microphone if the composer goes away mid-recording.
-  useEffect(() => () => {
-    const rec = recorderRef.current;
-    if (rec) { rec.onstop = null; rec.stop(); }
-  }, []);
-
   const submit = async () => {
     const text = input.trim();
     if (busy || (!text && files.length === 0)) return;
@@ -149,7 +89,7 @@ export function ChatComposer({ placeholder, busy, modelId, reasoning, onSend, on
   };
 
   const canSend = !busy && (input.trim().length > 0 || files.length > 0);
-  const hint = recording ? 'recording — press stop to attach' : (notice ?? (dragging ? 'drop to attach' : ''));
+  const hint = notice ?? (dragging ? 'drop to attach' : '');
 
   // The inline `/` command menu: opens while the draft is a `/word`, filters the
   // shared registry, and runs the picked command.
@@ -170,8 +110,8 @@ export function ChatComposer({ placeholder, busy, modelId, reasoning, onSend, on
     })),
   ];
 
-  // The one action button. Busy → stop (with pause/delete), recording → stop
-  // recording, something to send → send, otherwise a mic.
+  // The one action button: a stop while a turn runs, otherwise send when there is
+  // something to send. With nothing to send there is no button.
   const action = busy && onCancel ? (
     <ContextMenu
       title="cancel request"
@@ -182,13 +122,9 @@ export function ChatComposer({ placeholder, busy, modelId, reasoning, onSend, on
         { key: 'delete', label: 'delete', icon: <Trash2 size={13} />, danger: true, dividerBefore: true, onSelect: () => onCancel?.('delete') },
       ]}
     />
-  ) : recording ? (
-    <IconButton label="stop recording" className="accent-chat h-9 w-9" onClick={stopRecording}><Square size={14} /></IconButton>
   ) : canSend ? (
     <IconButton label="send" className="accent-chat h-9 w-9" onClick={submit}><ArrowUp size={16} /></IconButton>
-  ) : (
-    <IconButton label="record a voice note" className="h-9 w-9" onClick={() => void startRecording()}><Mic size={15} /></IconButton>
-  );
+  ) : null;
 
   return (
     <div
@@ -286,7 +222,6 @@ export function ChatComposer({ placeholder, busy, modelId, reasoning, onSend, on
               <Popover open={actionsOpen} anchor={actionsAnchor} onClose={() => setActionsOpen(false)} minWidth={240}>
                 <CommandRows items={actionItems} active={-1} onRun={(it) => { setActionsOpen(false); it.run(); }} onHover={() => {}} />
               </Popover>
-              <ComposerSettings modelId={modelId} reasoning={reasoning} onModelChange={onModelChange} onReasoningChange={onReasoningChange} />
               <span className="truncate px-1 font-mono text-[10px] text-muted">{hint}</span>
             </div>
             <div className="flex shrink-0 items-center gap-2">{action}</div>

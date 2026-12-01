@@ -1056,7 +1056,7 @@ const SKIP_PAGE: &[u8] = b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnec
 // own const so the `format!` that assembles the document never has to escape a
 // brace in the stylesheet.
 const PAGE_CSS: &str = r#"
-:root{--background:#191919;--surface:#202020;--border:#2a2a2a;--foreground:#f0efed;--muted:#8a8a8a;--accent:#d7ff38;--danger:#ef4444;--ease:cubic-bezier(.2,0,0,1);--mono:'DM Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--sans:'Manrope',system-ui,-apple-system,'Segoe UI',sans-serif}
+:root{--background:#191919;--surface:#202020;--border:#2a2a2a;--foreground:#f0efed;--muted:#8a8a8a;--accent:#d7ff38;--danger:#ef4444;--ease:cubic-bezier(.2,0,0,1);--mono:'Geist Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--sans:'Geist',system-ui,-apple-system,'Segoe UI',sans-serif}
 *{box-sizing:border-box}
 html{height:100%}
 body{margin:0;min-height:100%;display:grid;place-items:center;padding:24px;background:var(--background);color:var(--foreground);font-family:var(--sans);-webkit-font-smoothing:antialiased}

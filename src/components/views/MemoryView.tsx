@@ -43,10 +43,10 @@ const pct = (n?: number) => (typeof n === 'number' ? `${Math.round(n * 100)}%` :
 // its own scope, a project scope it chatted in, or global.
 const scopeBadge = (s: string) => (s === 'global' ? 'global' : s.startsWith('project:') ? 'project' : 'agent');
 
-export function MemoryView() {
+export function MemoryView({ initialAgentId }: { initialAgentId?: string } = {}) {
   const agents = useAgentsStore((s) => s.agents);
   const [tab, setTab] = useState<Tab>('memories');
-  const [agentId, setAgentId] = useState('');
+  const [agentId, setAgentId] = useState(initialAgentId ?? '');
   const [query, setQuery] = useState('');
   const [submitted, setSubmitted] = useState('');
   const [memories, setMemories] = useState<FoxMemory[]>([]);

@@ -41,12 +41,15 @@ import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { GHOST_BTN } from './components/ui/Button';
 import { AgentAvatar } from './components/ui/AgentAvatar';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
+import { Modal } from './components/ui/Modal';
 import { UpdatePrompt } from './components/ui/UpdatePrompt';
 import { BrowserPanel } from './components/BrowserPanel';
 import { QuietTopbar } from './components/summon/QuietTopbar';
 import { LeftPanel } from './components/summon/LeftPanel';
+import { ProfileWindow } from './components/summon/ProfileWindow';
+import { Space, type SpaceSection } from './components/summon/Space';
 import { Spotlight } from './components/summon/Spotlight';
-import { ActivityPanel } from './components/chat/ActivityPanel';
+import { RightPanel } from './components/chat/RightPanel';
 import { CommandCtx, type CommandContext } from './commands';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { useBrowserStore } from './hooks/useBrowser';
@@ -57,6 +60,8 @@ import { VoiceOverlay } from './components/voice/VoiceOverlay';
 import { useActiveChat } from './hooks/useActiveChat';
 import { useManagerStore } from './hooks/useManager';
 import { useMemoryNotices } from './hooks/useMemoryNotices';
+import { useWidgets } from './hooks/useWidgets';
+import { useGremlins } from './hooks/useGremlins';
 import { useActivity } from './hooks/useActivity';
 import { useVoice } from './hooks/useVoice';
 import { useNotifications } from './hooks/useNotifications';
@@ -291,7 +296,14 @@ export default function App() {
 
   // The side panels (both push the workspace) and the ⌘K spotlight.
   const [leftOpen, setLeftOpen] = useState(true);
+  // Settings is a floating window over whatever you were doing, not a view that
+  // replaces the workspace — so opening it never interrupts a chat.
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [spotlight, setSpotlight] = useState(false);
+  // A Space is a full-pane view risen over the chat from the island (or Controls).
+  const [space, setSpace] = useState<{ agentId: string; section: SpaceSection } | null>(null);
+  // The agent profile window (memory, tools, etc.) opened from the topbar chip.
+  const [profileOpen, setProfileOpen] = useState(false);
   const activityOpen = useActivity((s) => s.open);
   const toggleActivity = useActivity((s) => s.toggle);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
@@ -328,6 +340,8 @@ export default function App() {
   // never injected into the chat as the user's own message.
   useEffect(() => onTaskStarted((t) => {
     useActivity.getState().startTask(t);
+    // A gremlin works alongside each running task.
+    useGremlins.getState().requestSpawn();
     if (!t.assignedAgent || t.assignedAgent === t.chatAgentId) return;
     // The agent may have been created earlier in this same turn, so it can still be
     // missing from the roster.
@@ -368,7 +382,10 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   useEffect(() => {
-    void getAppSettings().then((s) => useVoice.getState().setTtsMode(s.voiceTtsMode as 'auto' | 'system' | 'provider'));
+    void getAppSettings().then((s) => {
+      useVoice.getState().setTtsMode(s.voiceTtsMode as 'auto' | 'system' | 'provider');
+      useWidgets.getState().setLiveEnabled(s.liveWidgets);
+    });
   }, []);
 
   // The mini browser reports its state from the backend; a browser action from an
@@ -385,7 +402,12 @@ export default function App() {
   // stepping away from an agent window and back lands on the same agent.
   const [nav, setNav] = useState<{ stack: View[]; i: number }>({ stack: ['manager'], i: 0 });
   const view = nav.stack[nav.i];
-  const setView = (v: View) => setNav((n) => (n.stack[n.i] === v ? n : { stack: [...n.stack.slice(0, n.i + 1), v], i: n.i + 1 }));
+  // Settings is summoned as a floating window, not navigated to: any request for
+  // the 'settings' view opens the overlay over the current one instead.
+  const setView = (v: View) => {
+    if (v === 'settings') { setSettingsOpen(true); return; }
+    setNav((n) => (n.stack[n.i] === v ? n : { stack: [...n.stack.slice(0, n.i + 1), v], i: n.i + 1 }));
+  };
   const [drawerForm, setDrawerForm] = useState<DrawerForm>(null);
   // The skills import/export modal (Workshop → skills). Separate from `drawerForm`
   // because it is not a create/edit drawer.
@@ -397,13 +419,36 @@ export default function App() {
   // turn drops its pane instead of leaving an empty column behind.
   const panes = useMemo(() => paneIds.map((id) => agents.find((a) => a.id === id)).filter((a): a is Agent => !!a), [paneIds, agents]);
   const leadAgent = useMemo(() => agents.find((a) => a.isManager) ?? null, [agents]);
+  // The agent the island and its Spaces speak for — the focused split pane, else
+  // the first open pane, else the lead agent.
+  const activeAgent = useMemo(
+    () => panes.find((p) => p.id === selectedAgentId) ?? panes[0] ?? leadAgent,
+    [panes, selectedAgentId, leadAgent],
+  );
   // The chat the right-hand activity panel follows.
   const activeChatAgentId = view === 'manager' ? leadAgent?.id ?? null : view === 'agent' ? selectedAgentId : null;
+  // The resolved agent the right panel hosts (its config, runs, info, scratchpad,
+  // history all belong to this chat).
+  const activeChatAgent = useMemo(
+    () => agents.find((a) => a.id === activeChatAgentId) ?? null,
+    [agents, activeChatAgentId],
+  );
 
   // If the focused agent disappears, focus what is left of the row.
   useEffect(() => {
     if (panes.length && !panes.some((p) => p.id === selectedAgentId)) setSelectedAgentId(panes[0].id);
   }, [panes, selectedAgentId]);
+
+  // A Space only ever sits over a chat: leaving the chat view (or deleting the
+  // agent it belongs to) dismisses it so it can't cover another view.
+  useEffect(() => {
+    setSpace((s) => {
+      if (!s) return s;
+      if (view !== 'manager' && view !== 'agent') return null;
+      if (!agents.some((a) => a.id === s.agentId)) return null;
+      return s;
+    });
+  }, [view, agents]);
 
   // Remember which chat is in front of the user so the voice hotkey talks to it
   // (and falls back to the lead agent when no chat is open).
@@ -531,36 +576,47 @@ export default function App() {
     shell used to carry app-drag with no-drag holes, but WebView2 v152 made
     app-region an inherited property, so glass's full-bleed ::before/::after
     frost layers inherited `drag` and covered every click as a window drag. */}
-    <div className="app-shell relative flex h-screen flex-col overflow-hidden">
+    <div className="app-shell relative flex h-screen overflow-hidden">
+      {/* The shell itself is wrapped too: the per-pane boundaries catch a broken
+          view, but a crash in the chrome (topbar, panels, island) would otherwise
+          blank the whole window. This shows the error in place instead. */}
+      <ErrorBoundary label="app">
+      {/* The left panel runs the full height (to the window top) so the topbar only
+          spans the workspace to its right — the sidebar's own space is its own. */}
+      {leftOpen && (
+        <LeftPanel
+          view={view}
+          setView={setView}
+          agents={agents}
+          selectedAgentId={selectedAgentId}
+          onOpenAgent={openAgent}
+          onNewChat={() => {
+            const a = panes.find((p) => p.id === selectedAgentId) ?? panes[0] ?? leadAgent;
+            if (a) void useManagerStore.getState().newSession(a.id, a.model);
+          }}
+          onOpenSplit={openAgentSplit}
+          onSettings={openAgentSettings}
+          onTogglePin={(id, pinned) => { const a = agents.find((x) => x.id === id); if (a) void persistAgent({ ...a, pinned }); }}
+          onDelete={async (id) => { await deleteAgent(id); if (selectedAgentId === id) setSelectedAgentId(null); toast('agent deleted', 'success'); }}
+          onCreate={createEntity}
+          onToggleSidebar={() => setLeftOpen((v) => !v)}
+        />
+      )}
+
+      {/* The workspace column: the topbar spans only this, between the sidebar and
+          the rest of the window. */}
+      <div className="flex min-w-0 flex-1 flex-col">
       <QuietTopbar
-        agent={panes.find((p) => p.id === selectedAgentId) ?? panes[0] ?? leadAgent}
         leftOpen={leftOpen}
         rightOpen={activityOpen}
         onToggleLeft={() => setLeftOpen((v) => !v)}
         onToggleRight={toggleActivity}
-        onAgentPill={() => setLeftOpen(true)}
-        onNewChat={() => {
-          const a = panes.find((p) => p.id === selectedAgentId) ?? panes[0] ?? leadAgent;
-          if (a) void useManagerStore.getState().newSession(a.id, a.model);
-        }}
+        onOpenSettings={() => setView('settings')}
+        onOpenProfile={() => setProfileOpen(true)}
+        agent={activeChatAgent}
       />
 
       <div className="flex min-h-0 flex-1">
-        {/* The left panel: the section switcher + the chat list. It pushes the
-            workspace rather than overlaying it. */}
-        {leftOpen && (
-          <LeftPanel
-            view={view}
-            setView={setView}
-            agents={agents}
-            selectedAgentId={selectedAgentId}
-            onOpenAgent={openAgent}
-            onNewChat={() => {
-              const a = panes.find((p) => p.id === selectedAgentId) ?? panes[0] ?? leadAgent;
-              if (a) void useManagerStore.getState().newSession(a.id, a.model);
-            }}
-          />
-        )}
         {/* The mini browser is a real column in the layout, so the chat stays
             visible beside it (it never overlays). Its webview is hidden while a
             modal/drawer is up so it can't paint over it. */}
@@ -575,6 +631,7 @@ export default function App() {
           <Pane active={view === 'graph'} label="graph">
             <GraphView
               agents={agents} skills={skills} tools={tools} integrations={integrations} workflows={workflows} projects={projects}
+              active={view === 'graph'}
               onOpenAgent={openAgent}
               onOpenWorkflow={(id) => { setView('builder'); setWorkflowToOpen(id); }}
               onSaveAgent={persistAgent}
@@ -611,15 +668,8 @@ export default function App() {
           <Pane active={view === 'workshop'} label="workshop">
             <WorkshopView {...workshopProps} />
           </Pane>
-          <Pane active={view === 'settings'} label="settings">
-            <SettingsView
-              models={models}
-              onRerunOnboarding={() => setShowOnboarding(true)}
-              onAddModel={() => setDrawerForm({ kind: 'model', editing: emptyModel(), isNew: true })}
-              onEditModel={(m) => setDrawerForm({ kind: 'model', editing: m, isNew: false })}
-              onDeleteModel={deleteModel}
-            />
-          </Pane>
+          {/* Settings is not a pane — it opens as a floating window (see the
+              SettingsView overlay near the other root overlays). */}
           {/* Agent windows, one to three, side by side. A single window is the
               ordinary agent view and looks exactly as it always has; the identity
               strip only appears once the row is wider than one. */}
@@ -656,13 +706,60 @@ export default function App() {
               drop to open in split view
             </div>
           )}
+          {/* A Space rises over the chat with one agent concern in it. */}
+          {space && (() => {
+            const spaceAgent = agents.find((a) => a.id === space.agentId);
+            if (!spaceAgent) return null;
+            return (
+              <Space
+                agent={spaceAgent}
+                section={space.section}
+                agents={agents}
+                tools={tools}
+                skills={skills}
+                models={models}
+                integrations={integrations}
+                runs={runs}
+                onSave={persistAgent}
+                onClose={() => setSpace(null)}
+                onNavigate={setView}
+              />
+            );
+          })()}
+          {/* The agent profile window, opened from the topbar identity chip:
+              memory, tools, connections, persona, tasks, runs, workflows. */}
+          {profileOpen && activeChatAgent && (
+            <ProfileWindow
+              agent={activeChatAgent}
+              agents={agents}
+              tools={tools}
+              skills={skills}
+              models={models}
+              integrations={integrations}
+              runs={runs}
+              onSave={persistAgent}
+              onClose={() => setProfileOpen(false)}
+              onNavigate={setView}
+            />
+          )}
         </main>
 
-        {/* The right panel: the active chat's live activity. It pushes the
+        {/* The right panel: the active chat's activity and canvas. It pushes the
             workspace as well. */}
-        {activityOpen && activeChatAgentId && (
-          <ActivityPanel agentId={activeChatAgentId} onStopTurn={() => useManagerStore.getState().cancel('pause')} />
+        {activityOpen && activeChatAgent && (
+          <RightPanel
+            agent={activeChatAgent}
+            agents={agents}
+            tools={tools}
+            skills={skills}
+            models={models}
+            integrations={integrations}
+            runs={runs}
+            onSave={persistAgent}
+            onStopTurn={() => useManagerStore.getState().cancel('pause')}
+          />
         )}
+      </div>
       </div>
 
       {drawerForm && drawerForm.kind === 'tool' && (
@@ -718,6 +815,26 @@ export default function App() {
         onOpenAgent={openAgent}
       />
       <VoiceOverlay onOpenSettings={() => setView('settings')} />
+      {/* Settings: a floating window with a side pane of subsections. Opened from
+          the topbar gear, the voice overlay, the command palette, or elsewhere via
+          setView('settings'): it never replaces the workspace behind it. */}
+      {settingsOpen && (
+        <Modal
+          title="settings"
+          onClose={() => setSettingsOpen(false)}
+          bare
+          width="min(92vw, 860px)"
+          height="min(85vh, 640px)"
+        >
+          <SettingsView
+            models={models}
+            onRerunOnboarding={() => { setSettingsOpen(false); setShowOnboarding(true); }}
+            onAddModel={() => setDrawerForm({ kind: 'model', editing: emptyModel(), isNew: true })}
+            onEditModel={(m) => setDrawerForm({ kind: 'model', editing: m, isNew: false })}
+            onDeleteModel={deleteModel}
+          />
+        </Modal>
+      )}
       {textMenu && (
         <ContextMenuAt
           x={textMenu.x}
@@ -740,6 +857,7 @@ export default function App() {
         <Onboarding manager={leadAgent} models={models} onFinish={finishOnboarding} onSkip={dismissOnboarding} />
       )}
       {update && <UpdatePrompt info={update} onDismiss={() => setUpdate(null)} />}
+      </ErrorBoundary>
     </div>
     </CommandCtx.Provider>
   );

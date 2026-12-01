@@ -23,10 +23,14 @@ const Graph3D = lazy(() => import('./graph/Graph3D'));
 // The workspace as one spatial graph: every agent, capability, workflow, project
 // and memory scope as a node, wired to whatever it is connected to. It is 3D
 // only. Filters and the node inspector live in the right-hand tabbed panel.
-export function GraphView({ agents, skills, tools, integrations, workflows, projects, onOpenAgent, onOpenWorkflow, onSaveAgent, onSaveWorkflow }: {
+export function GraphView({ agents, skills, tools, integrations, workflows, projects, onOpenAgent, onOpenWorkflow, onSaveAgent, onSaveWorkflow, active = true }: {
   agents: Agent[]; skills: Skill[]; tools: Tool[]; integrations: Integration[]; workflows: Workflow[]; projects: Project[];
   onOpenAgent: (id: string) => void; onOpenWorkflow: (id: string) => void;
   onSaveAgent: (a: Agent) => Promise<void>; onSaveWorkflow: (w: Workflow) => Promise<Workflow>;
+  // The 3D scene keeps a WebGL context and a render loop alive, so it is only
+  // mounted while this view is the active pane. Every view stays mounted, so
+  // without this the graph rendered at 60fps for the whole session.
+  active?: boolean;
 }) {
   const [scopes, setScopes] = useState<MemoryScope[]>([]);
   const [brain, setBrain] = useState<{ nodes: BrainNode[]; edges: BrainEdge[] }>({ nodes: [], edges: [] });
@@ -160,7 +164,7 @@ export function GraphView({ agents, skills, tools, integrations, workflows, proj
           <div className="relative min-h-0 flex-1 overflow-hidden">
             {graph.nodes.length === 0 ? (
               <div className="grid h-full place-items-center font-mono text-[11px] text-muted">no nodes match the filters</div>
-            ) : (
+            ) : active ? (
               <Suspense fallback={<div className="grid h-full place-items-center font-mono text-[11px] text-muted">building the scene…</div>}>
                 <Graph3D
                   nodes={graph.nodes}
@@ -174,7 +178,7 @@ export function GraphView({ agents, skills, tools, integrations, workflows, proj
                   onSelect={pick}
                 />
               </Suspense>
-            )}
+            ) : null}
 
             <div className={`${overlay} top-3 left-3 gap-0.5 p-1`}>
               <IconButton label="refresh memory" className="h-6 w-6" onClick={loadScopes}><RefreshCw size={13} /></IconButton>

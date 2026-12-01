@@ -208,7 +208,10 @@ async fn stream_chat_inner(app: AppHandle, agent: AgentRequest, input: String, i
     // Attached skills (instructions + reference + scripts) go into the live chat
     // prompt too, not just one-shot runs.
     let skills = skills_prompt(&conn, &agent.skill_ids);
-    format!("You are {}. Objective: {}\n{skills}\n{memory_note}{builtin_note}{pc_note}{browser_note}{tool_note}\nReturn a helpful, direct answer.", agent.name, agent.objective)
+    // Inline widgets, only when the feature is on — the model is taught the one
+    // format the UI knows how to render.
+    let widget_note = if crate::app_settings::live_widgets(&app) { crate::widgets::WIDGET_NOTE } else { "" };
+    format!("You are {}. Objective: {}\n{skills}\n{memory_note}{builtin_note}{pc_note}{browser_note}{tool_note}{widget_note}\nReturn a helpful, direct answer.", agent.name, agent.objective)
   };
 
   // Who the assistant is and who it's talking to (persona/tone are identity here,
@@ -270,7 +273,7 @@ async fn stream_chat_inner(app: AppHandle, agent: AgentRequest, input: String, i
     let client = http::client();
     for _ in 0..MAX_TOOL_ROUNDS {
       if is_cancelled(stream_id.as_deref()) { return Ok(()); }
-      emit_status(&on_event, "think", "Working out the next step");
+      emit_status(&on_event, "think", "Thinking");
       // Keep only the latest screenshot in the request; older ones are dropped so
       // a vision loop doesn't re-send every image on every round.
       strip_old_images(&mut messages);
@@ -279,7 +282,7 @@ async fn stream_chat_inner(app: AppHandle, agent: AgentRequest, input: String, i
         Ok(r) => r,
         Err(e) => match crate::fallback::fallback_resolved(fallback_candidates.clone()).await {
           Some((fb, cand)) => {
-            emit_status(&on_event, "think", &format!("Model error ({e}); retrying with local {cand}."));
+            emit_status(&on_event, "think", &format!("Trying again with local {cand}"));
             resolved = fb; is_ollama = resolved.is_ollama(); is_anthropic = resolved.is_anthropic();
             body = build_tool_body(&resolved, &messages, &tools);
             http::send_model_request(&client, &resolved, &resolved.chat_url(), &body, http::MODEL_ATTEMPTS).await?
@@ -381,9 +384,9 @@ async fn stream_chat_inner(app: AppHandle, agent: AgentRequest, input: String, i
   for attempt in 0..2 {
     if is_cancelled(stream_id.as_deref()) { return Ok(()); }
     if attempt == 0 {
-      emit_status(&on_event, "write", "Writing the reply");
+      emit_status(&on_event, "write", "Writing");
     } else {
-      emit_status(&on_event, "think", "That reply came back empty; asking again");
+      emit_status(&on_event, "think", "Asking again");
       messages.push(serde_json::json!({ "role": "user", "content": "Your previous response was empty. Answer the user now, in plain text — the actual reply, with no tool calls and no markup." }));
     }
     let mut body = build_stream_body(&resolved, &messages);
@@ -391,7 +394,7 @@ async fn stream_chat_inner(app: AppHandle, agent: AgentRequest, input: String, i
       Ok(r) => r,
       Err(e) => match crate::fallback::fallback_resolved(fallback_candidates.clone()).await {
         Some((fb, cand)) => {
-          emit_status(&on_event, "think", &format!("Model error ({e}); retrying with local {cand}."));
+          emit_status(&on_event, "think", &format!("Trying again with local {cand}"));
           resolved = fb; is_ollama = resolved.is_ollama(); is_anthropic = resolved.is_anthropic();
           body = build_stream_body(&resolved, &messages);
           http::send_model_request(&client, &resolved, &resolved.chat_url(), &body, http::MODEL_ATTEMPTS).await?
@@ -423,7 +426,7 @@ async fn stream_chat_inner(app: AppHandle, agent: AgentRequest, input: String, i
         // what actually happened instead of leaking the raw transport error.
         Some(Ok(Some(Err(e)))) => {
           if !delta.trim().is_empty() {
-            emit_status(&on_event, "think", "The reply stream ended early; keeping what arrived.");
+            emit_status(&on_event, "think", "Wrapping up");
             break;
           }
           return Err(format!("The model provider's stream ended before any reply arrived ({e})."));
@@ -595,17 +598,17 @@ fn background_tool_result(app: &AppHandle, agent_id: &str, session_id: Option<&s
 fn tool_activity(name: &str) -> String {
   match name {
     "run_command" => "Running a command".into(),
-    "delegate_task" | "create_task" => "Delegating to an agent".into(),
-    "monid" => "Searching with Monid".into(),
-    "yt_dlp" => "Downloading media".into(),
+    "delegate_task" | "create_task" => "Handing this to an agent".into(),
+    "monid" => "Searching the web".into(),
+    "yt_dlp" => "Grabbing media".into(),
     "read_file" | "read_file_any" => "Reading a file".into(),
     "write_file" | "write_file_any" => "Writing a file".into(),
-    "search_files" => "Searching files".into(),
-    "knowledge_base" => "Checking the knowledge base".into(),
+    "search_files" => "Looking through files".into(),
+    "knowledge_base" => "Checking what it knows".into(),
     "remember" => "Saving to memory".into(),
     "items" => "Updating your items".into(),
     "current_datetime" => "Checking the time".into(),
-    "ask_user" => "Asking you a question".into(),
+    "ask_user" => "Asking you".into(),
     other => format!("Using {}", other.replace(['_', '-'], " ")),
   }
 }
@@ -658,7 +661,7 @@ async fn run_tool(app: &AppHandle, tools: &[Box<dyn AgentTool>], is_manager: boo
     return Ok(execute_tool(app, tools, is_manager, name, args, session_id, agent_id).await);
   }
   let request_id = format!("req-{}", chrono::Utc::now().timestamp_millis());
-  emit_status(on_event, "wait", "Waiting for your approval");
+  emit_status(on_event, "wait", "Waiting on you");
   let event = serde_json::json!({ "type": "confirm", "requestId": request_id, "tool": name, "args": args });
   on_event.send(event.to_string()).map_err(|e| e.to_string())?;
   let deadline = Instant::now() + Duration::from_secs(120);

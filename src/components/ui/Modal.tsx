@@ -9,13 +9,16 @@ import { IconButton } from './Button';
 // is a bug.
 //
 // Portalled so no ancestor transform or overflow can displace or clip it.
-export function Modal({ title, onClose, children, headerAction, width, height }: {
+export function Modal({ title, onClose, children, headerAction, width, height, bare = false }: {
   title: string;
   onClose: () => void;
   children: React.ReactNode;
   headerAction?: React.ReactNode;
   width?: string;
   height?: string;
+  // When the child owns its own scrolling and padding (a sidebar-plus-content
+  // layout), the body stops being a padded scroller so the two don't nest.
+  bare?: boolean;
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -40,7 +43,7 @@ export function Modal({ title, onClose, children, headerAction, width, height }:
             <IconButton label="close" onClick={onClose}><X size={14} /></IconButton>
           </div>
         </header>
-        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-4">
+        <div className={bare ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-4'}>
           {children}
         </div>
       </div>

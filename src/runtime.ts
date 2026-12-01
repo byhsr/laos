@@ -727,10 +727,11 @@ export type CliShortcut = { name: string; command: string; cwd: string };
 export type AppSettings = {
   runInBackground: boolean; launchAtLogin: boolean; autostartEnabled: boolean;
   defaultShell: string; cliShortcuts: CliShortcut[]; autonomy: boolean;
+  liveWidgets: boolean;
   desktopNotifications: boolean; voiceHotkey: string; voiceTtsMode: string;
 };
 export async function getAppSettings(): Promise<AppSettings> {
-  try { return await invoke<AppSettings>('get_app_settings'); } catch { return { runInBackground: true, launchAtLogin: false, autostartEnabled: false, defaultShell: '', cliShortcuts: [], autonomy: true, desktopNotifications: true, voiceHotkey: 'CommandOrControl+Shift+Space', voiceTtsMode: 'auto' }; }
+  try { return await invoke<AppSettings>('get_app_settings'); } catch { return { runInBackground: true, launchAtLogin: false, autostartEnabled: false, defaultShell: '', cliShortcuts: [], autonomy: true, liveWidgets: true, desktopNotifications: true, voiceHotkey: 'CommandOrControl+Shift+Space', voiceTtsMode: 'auto' }; }
 }
 export async function setRunInBackground(enabled: boolean): Promise<void> {
   await invoke('set_run_in_background', { enabled });
@@ -740,6 +741,9 @@ export async function setLaunchAtLogin(enabled: boolean): Promise<void> {
 }
 export async function setAutonomy(enabled: boolean): Promise<void> {
   await invoke('set_autonomy', { enabled });
+}
+export async function setLiveWidgets(enabled: boolean): Promise<void> {
+  await invoke('set_live_widgets', { enabled });
 }
 export async function setDefaultShell(shell: string): Promise<void> {
   await invoke('set_default_shell', { shell });

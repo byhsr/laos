@@ -48,9 +48,11 @@ export function ArtifactsMenu({ agentId, sessionId }: { agentId: string; session
     catch (e) { toast(e instanceof Error ? e.message : String(e), 'error'); }
   };
 
-  const items: MenuItem[] = docs.length === 0
-    ? [{ key: 'none', label: 'no artifacts yet', disabled: true, onSelect: () => {} }]
-    : docs.map((d) => ({ key: d.id, label: d.title || 'untitled', icon: <FileText size={13} />, onSelect: () => setViewing(d) }));
+  // Hidden until this chat actually has artifacts — no empty affordance in the
+  // header. The viewer (if open) still closes when its document is removed.
+  if (docs.length === 0) return null;
+
+  const items: MenuItem[] = docs.map((d) => ({ key: d.id, label: d.title || 'untitled', icon: <FileText size={13} />, onSelect: () => setViewing(d) }));
 
   return (
     <>

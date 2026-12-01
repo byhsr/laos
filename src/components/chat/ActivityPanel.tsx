@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronRight, FileText, GripVertical, Square, TriangleAlert, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, FileText, GripVertical, Square, TriangleAlert, X } from 'lucide-react';
 import { useActivity, type ActivityItem } from '../../hooks/useActivity';
 import { cancelTask } from '../../runtime';
 import { Button } from '../ui/Button';
@@ -15,7 +15,10 @@ const LONG_RESULT = 400;
 // and every background task — so what's working is visible while the chat stays
 // put. Cards are drag-reorderable; a job that ends fires a short burst. A result
 // too long for its card becomes a chip that opens the editable `text` view.
-export function ActivityPanel({ agentId, onStopTurn }: { agentId: string; onStopTurn?: () => void }) {
+// `hosted` renders the panel's body only — the right pane's tab header owns the
+// chrome when the panel sits inside it. Standalone (default) keeps its own header,
+// resize handle and column shell.
+export function ActivityPanel({ agentId, onStopTurn, hosted = false }: { agentId: string; onStopTurn?: () => void; hosted?: boolean }) {
   const items = useActivity((s) => s.items);
   const width = useActivity((s) => s.width);
   const setWidth = useActivity((s) => s.setWidth);
@@ -59,31 +62,38 @@ export function ActivityPanel({ agentId, onStopTurn }: { agentId: string; onStop
   });
 
   return (
-    <div className="app-no-drag relative flex h-full min-h-0 shrink-0 flex-col border-l border-border" style={{ width }}>
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="resize activity panel"
-        onPointerDown={onResizeStart}
-        className="absolute inset-y-0 left-0 z-10 w-1 cursor-col-resize bg-transparent transition-colors hover:bg-foreground/20"
-      />
+    <div
+      className={hosted ? 'flex min-h-0 flex-1 flex-col' : 'app-no-drag relative flex h-full min-h-0 shrink-0 flex-col border-l border-border'}
+      style={hosted ? undefined : { width }}
+    >
+      {!hosted && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="resize activity panel"
+          onPointerDown={onResizeStart}
+          className="absolute inset-y-0 left-0 z-10 w-1 cursor-col-resize bg-transparent transition-colors hover:bg-foreground/20"
+        />
+      )}
 
-      <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5">
-        <button type="button" className={`${tabCls(!editingItem)} cursor-pointer`} onClick={() => setTab('activity')}>activity</button>
-        {editingId && <button type="button" className={`${tabCls(!!editingItem)} cursor-pointer`} onClick={() => setTab('text')}>text</button>}
-        <span className="ml-auto shrink-0 font-mono text-[10px] text-muted">{running > 0 ? `${running} running` : `${mine.length}`}</span>
-        <button
-          type="button"
-          aria-label="close activity panel"
-          onClick={() => setOpen(false)}
-          className="focus-ring grid h-5 w-5 shrink-0 cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted hover:text-foreground"
-        >
-          <X size={12} />
-        </button>
-      </div>
+      {!hosted && (
+        <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5">
+          <button type="button" className={`${tabCls(!editingItem)} cursor-pointer`} onClick={() => setTab('activity')}>activity</button>
+          {editingId && <button type="button" className={`${tabCls(!!editingItem)} cursor-pointer`} onClick={() => setTab('text')}>text</button>}
+          <span className="ml-auto shrink-0 font-mono text-[10px] text-muted">{running > 0 ? `${running} running` : `${mine.length}`}</span>
+          <button
+            type="button"
+            aria-label="close activity panel"
+            onClick={() => setOpen(false)}
+            className="focus-ring grid h-5 w-5 shrink-0 cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted hover:text-foreground"
+          >
+            <X size={12} />
+          </button>
+        </div>
+      )}
 
       {editingItem ? (
-        <TextEditor item={editingItem} />
+        <TextEditor item={editingItem} onBack={hosted ? () => setTab('activity') : undefined} />
       ) : (
         <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-2">
           {mine.length === 0 ? (
@@ -115,7 +125,7 @@ export function ActivityPanel({ agentId, onStopTurn }: { agentId: string; onStop
 
 // The `text` view: the job's result as an editable document, written back to the
 // task row on save.
-function TextEditor({ item }: { item: ActivityItem }) {
+function TextEditor({ item, onBack }: { item: ActivityItem; onBack?: () => void }) {
   const text = useActivity((s) => s.editText);
   const setText = useActivity((s) => s.setEditText);
   const save = useActivity((s) => s.saveEdit);
@@ -125,6 +135,16 @@ function TextEditor({ item }: { item: ActivityItem }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5">
+        {onBack && (
+          <button
+            type="button"
+            aria-label="back to activity"
+            onClick={onBack}
+            className="focus-ring grid h-5 w-5 shrink-0 cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted hover:text-foreground"
+          >
+            <ArrowLeft size={12} />
+          </button>
+        )}
         <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-muted">{item.title}</span>
         <span className="shrink-0 font-mono text-[10px] text-muted/60">{chars(text.length)}</span>
       </div>

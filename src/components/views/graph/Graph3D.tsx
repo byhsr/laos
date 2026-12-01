@@ -18,7 +18,7 @@ function labelTexture(text: string, color: string): THREE.CanvasTexture {
   const ctx = c.getContext('2d');
   if (ctx) {
     const shown = text.length > 20 ? `${text.slice(0, 19)}…` : text;
-    ctx.font = '500 26px "DM Mono", monospace';
+    ctx.font = '500 26px "Geist Mono", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = color;

@@ -8,10 +8,18 @@ import { useRunsStore } from './useRuns';
 import type { Agent, Attachment, ChatStep } from '../types';
 import { createDeltaBuffer } from '../streamBuffer';
 import { mergeStep } from '../chatSteps';
+import { splitParts, type MessagePart } from '../widgets';
+import { useGremlins } from './useGremlins';
+
+export type { MessagePart };
 
 export type ChatEntry = {
   role: 'user' | 'assistant';
   content: string;
+  // The reply decomposed into text / widget parts, built live as tokens stream and
+  // stamped at the end of the turn. Derived from `content`; kept structured so the
+  // thread can render a widget in a sandboxed frame without re-parsing markdown.
+  parts?: MessagePart[];
   time: string;
   attachments?: Attachment[];
   // Wall-clock latency of the reply, captured live (not persisted). ttft = time
@@ -131,6 +139,8 @@ export const useManagerStore = create<ManagerState>((set, get) => ({
   },
 
   send: async (message, managerAgent, attachments, isManagerOverride) => {
+    // Say "gremlin" and one shows up in the den.
+    if (/\b(gremlin|spawn)\b/i.test(message)) useGremlins.getState().requestSpawn();
     // Lazily create a session on the first message so every chat is recorded,
     // titled by the first user message.
     if (!get().sessionIds[managerAgent.id]) {
@@ -165,7 +175,7 @@ export const useManagerStore = create<ManagerState>((set, get) => ({
       if (ttftMs === undefined) ttftMs = performance.now() - t0;
       set((s) => {
         const list = s.conversations[agentId] ?? [];
-        const updated = list.map((e, i) => (i === list.length - 1 ? { ...e, content: text } : e));
+        const updated = list.map((e, i) => (i === list.length - 1 ? { ...e, content: text, parts: splitParts(text) } : e));
         return { conversations: { ...s.conversations, [agentId]: updated }, messages: updated };
       });
     });
@@ -197,7 +207,8 @@ export const useManagerStore = create<ManagerState>((set, get) => ({
         const list = s.conversations[agentId] ?? [];
         const updated = list.map((e, i) => {
           if (i !== list.length - 1 || e.role !== 'assistant') return e;
-          return { ...e, content: e.content.trim() ? e.content : EMPTY_REPLY, durationMs, ttftMs };
+          const finalContent = e.content.trim() ? e.content : EMPTY_REPLY;
+          return { ...e, content: finalContent, parts: splitParts(finalContent), durationMs, ttftMs };
         });
         return { conversations: { ...s.conversations, [agentId]: updated }, messages: updated };
       });
@@ -234,7 +245,7 @@ export const useManagerStore = create<ManagerState>((set, get) => ({
       if (ttftMs === undefined) ttftMs = performance.now() - t0;
       set((s) => {
         const list = s.conversations[agentId] ?? [];
-        const updated = list.map((e, i) => (i === list.length - 1 ? { ...e, content: text } : e));
+        const updated = list.map((e, i) => (i === list.length - 1 ? { ...e, content: text, parts: splitParts(text) } : e));
         return { conversations: { ...s.conversations, [agentId]: updated }, messages: s.currentAgentId === agentId ? updated : s.messages };
       });
     });
@@ -267,7 +278,8 @@ export const useManagerStore = create<ManagerState>((set, get) => ({
         const list = s.conversations[agentId] ?? [];
         const updated = list.map((e, i) => {
           if (i !== list.length - 1 || e.role !== 'assistant') return e;
-          return { ...e, content: e.content.trim() ? e.content : fallback, durationMs, ttftMs };
+          const finalContent = e.content.trim() ? e.content : fallback;
+          return { ...e, content: finalContent, parts: splitParts(finalContent), durationMs, ttftMs };
         });
         return { conversations: { ...s.conversations, [agentId]: updated }, messages: s.currentAgentId === agentId ? updated : s.messages };
       });
@@ -291,7 +303,7 @@ export const useManagerStore = create<ManagerState>((set, get) => ({
       const updated = action === 'delete'
         ? list.slice(0, -2)
         : list.map((e, i) => (i === list.length - 1 && e.role === 'assistant'
-            ? { ...e, content: e.content ? `${e.content}\n\n_(stopped)_` : '_(stopped)_' }
+            ? { ...e, content: e.content ? `${e.content}\n\n_(stopped)_` : '_(stopped)_', parts: undefined }
             : e));
       return { conversations: { ...s.conversations, [activeAgentId]: updated }, messages: updated };
     });

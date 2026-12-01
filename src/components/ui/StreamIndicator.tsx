@@ -1,26 +1,35 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { ChatStep } from '../../types';
 
-// Streaming status for chat. Rather than a fixed "thinking…" label, this shows
-// the live step the backend reported — in plain language, with how long that step
-// has taken — and, when there's a trace worth reading (a tool round, or the
-// model's reasoning), a dropdown that opens the whole timeline of what the agent
-// has actually done this turn.
-//
-// While tokens are flowing the caller swaps in a blinking caret instead.
-const secs = (ms: number) => (Number.isFinite(ms) && ms >= 0 ? `${(ms / 1000).toFixed(1)}s` : '');
+// Streaming status for chat. Rather than a fixed "thinking…" label or raw internals,
+// this shows a calm, plain-language signal for what the agent is doing right now,
+// and — when there's a trace worth reading — a dropdown that opens the whole
+// timeline of this turn. No timings: the thread reads like a conversation, not a
+// profiler.
+
+// A step's kind mapped to how a person would describe it. The backend already
+// sends short human phrases; this normalizes the handful of internal ones so the
+// headline never leaks jargon like "Working out the next step".
+const SIGNALS: Record<string, string> = {
+  think: 'Thinking',
+  write: 'Writing',
+  tool: 'Working',
+  memory: 'Remembering',
+  media: 'Looking at the attachment',
+  wait: 'Waiting on you',
+};
+
+function signal(text: string, kind: string): string {
+  const t = text.trim();
+  // Fold the planner's placeholder into the calm default.
+  if (/working out the next step|thinking\.\.\.?$/i.test(t)) return 'Thinking';
+  if (t) return t;
+  return SIGNALS[kind] ?? 'Working';
+}
 
 export function StreamIndicator({ streaming, steps = [] }: { streaming: boolean; steps?: ChatStep[] }) {
   const [open, setOpen] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
-
-  // Tick while a turn is live so the active step's seconds count up.
-  useEffect(() => {
-    if (!streaming) return;
-    const id = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(id);
-  }, [streaming]);
 
   if (!streaming) return null;
 
@@ -39,16 +48,14 @@ export function StreamIndicator({ streaming, steps = [] }: { streaming: boolean;
     );
   }
 
-  // The bar leads with the latest *concrete* step — an action, the write phase, a
-  // wait — not the generic "Working out the next step" planning line or the model's
-  // raw reasoning. Those are abstracted activity and stay in the trace (the
-  // chevron), so the headline describes what is actually happening instead of
-  // sitting on the placeholder while the model plans.
+  // Lead with the latest *concrete* step — an action, the write phase, a wait —
+  // not the model's raw reasoning, which stays in the trace.
   let headIdx = steps.length - 1;
   for (let i = steps.length - 1; i >= 0; i--) { if (steps[i].kind !== 'think') { headIdx = i; break; } }
   const head = steps[headIdx];
-  // A step that is no longer the newest stops counting when the next one begins.
-  const headEnd = headIdx < steps.length - 1 ? steps[headIdx + 1].at : now;
+  // Until something concrete happens the turn is just thinking, so don't surface
+  // the model's raw reasoning as the headline.
+  const headline = head.kind === 'think' ? 'Thinking' : signal(head.text, head.kind);
   const expandable = steps.length > 1 || !!last.streaming;
 
   return (
@@ -58,8 +65,7 @@ export function StreamIndicator({ streaming, steps = [] }: { streaming: boolean;
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-chat-accent opacity-60" />
           <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-chat-accent" />
         </span>
-        <span className="min-w-0 truncate font-mono text-[11px] text-muted">{head.text}</span>
-        {secs(headEnd - head.at) && <span className="shrink-0 font-mono text-[10px] text-muted/60">{secs(headEnd - head.at)}</span>}
+        <span className="min-w-0 truncate font-mono text-[11px] text-muted">{headline}</span>
         {expandable && (
           <button
             type="button"
@@ -75,18 +81,12 @@ export function StreamIndicator({ streaming, steps = [] }: { streaming: boolean;
 
       {open && (
         <ol className="mt-2 mb-0 flex max-h-[240px] list-none flex-col gap-1.5 overflow-x-hidden overflow-y-auto border-l border-border pl-2.5">
-          {steps.map((s, i) => {
-            // A step runs until the next one begins; the last is still running.
-            const end = i < steps.length - 1 ? steps[i + 1].at : now;
-            const took = secs(end - s.at);
-            return (
-              <li key={i} className="flex min-w-0 gap-2 font-mono text-[10px] leading-relaxed">
-                <span className="w-9 shrink-0 tracking-wider text-muted uppercase">{s.kind}</span>
-                <span className="min-w-0 whitespace-pre-wrap break-words text-foreground/70">{s.text}</span>
-                {took && <span className="ml-auto shrink-0 pl-2 text-muted/60">{took}</span>}
-              </li>
-            );
-          })}
+          {steps.map((s, i) => (
+            <li key={i} className="flex min-w-0 gap-2 font-mono text-[10px] leading-relaxed">
+              <span className="w-9 shrink-0 tracking-wider text-muted uppercase">{s.kind}</span>
+              <span className="min-w-0 whitespace-pre-wrap break-words text-foreground/70">{s.text}</span>
+            </li>
+          ))}
         </ol>
       )}
     </div>

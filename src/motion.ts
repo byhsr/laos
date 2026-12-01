@@ -10,6 +10,11 @@ import type { Transition, Variants } from 'motion/react';
 // One authored curve. Tweens for opacity/position, springs for scale.
 export const EASE: [number, number, number, number] = [0.2, 0, 0, 1];
 
+// The "alive" curve — the one overshooting ease the living-chat surfaces (the
+// island morph, a space sliding up) use. Additive: the calm `EASE` above stays
+// the default everywhere. Mirrored as --ease-alive in src/index.css.
+export const EASE_ALIVE: [number, number, number, number] = [0.3, 1.4, 0.5, 1];
+
 export const DUR = {
   fast: 0.14,
   base: 0.2,
@@ -21,6 +26,9 @@ export const SPRING = {
   tap: { type: 'spring', stiffness: 500, damping: 20 },
   sheet: { type: 'spring', stiffness: 420, damping: 30 },
   stream: { type: 'spring', stiffness: 420, damping: 34 },
+  // A slightly under-damped spring for the island's width morph and a space's
+  // travel — one small overshoot so the move reads as alive, not wobbly.
+  alive: { type: 'spring', stiffness: 420, damping: 26 },
 } satisfies Record<string, Transition>;
 
 // Ready-made transitions, named by intent.
@@ -31,6 +39,7 @@ export const transition = {
   tap: SPRING.tap,
   sheet: SPRING.sheet,
   stream: SPRING.stream,
+  alive: SPRING.alive,
 } satisfies Record<string, Transition>;
 
 // A message or surface fading up into place.

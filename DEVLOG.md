@@ -9,6 +9,72 @@ digging on a given concern, see the **Where to dive deep** table in
 
 ---
 
+## 2026-11-20 — the "living chat": island, spaces, inline widgets, gremlins
+
+Executed the `base/` folder's **laos-interface** skill against the current three-pane
+shell (the skill was written for the older icon-rail UI, so this adapts it rather than
+rebuilding). Front-end only, except the one prompt/setting addition widgets need.
+Everything existing stays reachable.
+
+- **Island (topbar identity).** `summon/Island.tsx` — a black pill centred at the top of
+  the centre pane over the chat: agent avatar + name + a live status line (the running
+  activity item's latest step), expanding (spring `transition.alive`) into a 2-col grid of
+  the agent's controls. Esc / click-outside closes. Identity moved off `QuietTopbar`, which
+  now carries only the panel toggles, new-chat and the window controls. Chats gained
+  `pt-[76px]` so nothing sits under it.
+- **Spaces.** `summon/Space.tsx` — a full-`main` view that rises (`transition.alive`) over
+  the chat, headed `<agent> / <section>` + back. It reuses the real surfaces: the new
+  `agent/AgentConfig` (persona/tools/connections), `MemoryView`, `TasksView`, the new
+  `agent/AgentRuns`, or hands off to the workflows canvas.
+- **AgentConfig extracted.** `AgentWindow`'s ~180-line config panel moved to
+  `agent/AgentConfig.tsx` (section-filtered), so the side panel and the Spaces render one
+  editor. `agent/complete.ts` + `agent/AgentRuns.tsx` extracted alongside it. Behaviour
+  unchanged; the save button now lives in the editor, not the panel header.
+- **Left pane tabs.** `summon/LeftPanel.tsx` is now just `agents | controls` tabs: Agents is
+  a messaging-style list (avatar, subtitle, last-message preview, a live dot for a running
+  agent), Controls is every destination as labelled rows. The old icon-only rail is **gone**
+  — Controls replaces it, so nothing is lost and the panel is one column again (width 240).
+- **Shell can't white-screen any more.** A crash in the chrome (topbar, panels, island) is
+  not covered by the per-pane boundaries, so a single throw blanked the whole window. The
+  shell is now wrapped in a root `ErrorBoundary`, and `main.tsx` gained a boot fatal-error
+  reporter (`window.onerror` + `unhandledrejection`) that writes the message into the still-
+  empty `#root` — so a module-eval or boot error shows text instead of white. (Kept
+  conservative: once React has mounted, a later error never wipes a working UI.)
+- **Inline widgets (structured message part).** `ChatEntry` gained `parts: MessagePart[]`
+  (`text | widget`), built live in the delta callbacks and stamped at turn end
+  (`src/widgets.ts` `splitParts`/`hasWidget`); the stored form stays the raw markdown so
+  history round-trips. `WidgetFrame.tsx` renders a widget in a sandboxed iframe
+  (`sandbox="allow-scripts"`, `srcdoc`, **no** same-origin/network), injects the theme tokens
+  as `--bg/--ink/--ac/--border`, and bridges `resize`/`prompt`/`pin` over `postMessage`
+  (app→frame `theme`). `useWidgets` holds pins; `CanvasPanel` shows them. New app setting
+  **live widgets** (`app_settings::live_widgets` + `set_live_widgets`, `runtime.setLiveWidgets`,
+  Settings card) gates the render (off → plain code) and the prompt note
+  (`src-tauri/src/widgets.rs::WIDGET_NOTE`, appended in `chat.rs` and `manager.rs`).
+- **Gremlins.** `gremlins/den.ts` is the skill's reference `gremlin.js` ported to TS
+  (`createDen(THREE, canvas)`, unchanged behaviour); `GremlinDen.tsx` lazy-imports three
+  (its own chunk, already split for the graph), spawns, and pauses on hidden/blur — it stays
+  mounted across right-pane tab switches so the scene survives, pausing while the canvas tab
+  is hidden. `useGremlins` carries energy + spawn/clear requests; a gremlin spawns on a
+  `+ spawn`, on a message containing "gremlin"/"spawn", and one per task start. Reduced
+  motion turns the den off. Decorative: the wrapper is `pointer-events-none` except the pill.
+- **Right pane tabbed.** `chat/RightPanel.tsx` — `activity | canvas` tabs + close, with the
+  resize handle; body is the existing `ActivityPanel` (`hosted` prop, header stripped) or the
+  new `CanvasPanel`. `useActivity` gained a persisted `tab`.
+
+**Verified:** `npm run build` — `tsc -b` + `vite build` clean (only the pre-existing
+lottie-eval and chunk-size warnings); `cargo check` clean (only the pre-existing `unused
+import: clip` in `tools/monid.rs`); `cargo test` — **119 pass** (unchanged). The built app was
+also loaded in headless Chromium (Edge): the DOM mounts the full shell and **no JS console
+errors** are raised.
+
+**Open / to confirm at runtime:** a report of a blank window was chased but not reproduced —
+headless Chromium renders the shell cleanly, so the shell boundary + boot reporter above are
+the guard (a plain `tauri dev` restart is worth a try, too). The widget sandbox, the
+island/space motion, gremlin interaction and tab switching still need an on-device pass.
+`base/` (the source skill) stays untracked.
+
+---
+
 ## 2026-11-14 — release 0.2.9
 
 Ships the paginated MCP tool catalog — `tools/list` now walks `nextCursor` until

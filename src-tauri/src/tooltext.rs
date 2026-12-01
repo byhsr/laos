@@ -87,7 +87,7 @@ fn parse_params(body: &str) -> serde_json::Map<String, serde_json::Value> {
 // Recovers text-protocol calls from a model reply. Returns the reply with the
 // markup stripped (for display) plus the parsed calls. When nothing is found the
 // original content is returned unchanged, so normal replies are untouched.
-pub(crate) fn parse_text_tool_calls(content: &str) -> (String, Vec<TextCall>) {
+fn parse_dsml_calls(content: &str) -> (String, Vec<TextCall>) {
   if !content.contains("DSML") && !content.contains("<tool") && !content.contains("<invoke") {
     return (content.to_string(), Vec::new());
   }
@@ -118,6 +118,129 @@ pub(crate) fn parse_text_tool_calls(content: &str) -> (String, Vec<TextCall>) {
   }
   for tag in ["<tool_calls>", "</tool_calls>", "<tool\u{2581}calls>", "</tool\u{2581}calls>"] {
     cleaned = cleaned.replace(tag, "");
+  }
+  (cleaned.trim().to_string(), calls)
+}
+
+// Extent (exclusive end) of the `{ ... }` object that starts at `start`, tracking
+// strings and escapes so braces inside strings don't unbalance it. `None` when the
+// object never closes.
+fn json_object_end(bytes: &[u8], start: usize) -> Option<usize> {
+  if bytes.get(start) != Some(&b'{') { return None; }
+  let mut depth = 0i32;
+  let mut in_str = false;
+  let mut escaped = false;
+  for i in start..bytes.len() {
+    let c = bytes[i];
+    if in_str {
+      if escaped { escaped = false; }
+      else if c == b'\\' { escaped = true; }
+      else if c == b'"' { in_str = false; }
+      continue;
+    }
+    match c {
+      b'"' => in_str = true,
+      b'{' => depth += 1,
+      b'}' => {
+        depth -= 1;
+        if depth == 0 { return Some(i + 1); }
+      }
+      _ => {}
+    }
+  }
+  None
+}
+
+// The call arguments from one key: an object passes through, a JSON string is
+// parsed, and anything non-object is rejected.
+fn json_args(obj: &serde_json::Map<String, serde_json::Value>, key: &str) -> Option<serde_json::Value> {
+  match obj.get(key)? {
+    serde_json::Value::String(s) => serde_json::from_str::<serde_json::Value>(s).ok().filter(|v| v.is_object()),
+    serde_json::Value::Null => None,
+    other => Some(other.clone()),
+  }
+}
+
+// Recognise a JSON value that is a tool call. Supports the shorthand the models
+// tend to emit (`{"tool":"x","params":{...}}`) plus the common variants.
+fn as_text_tool_call(v: &serde_json::Value) -> Option<TextCall> {
+  let obj = v.as_object()?;
+  if let Some(name) = obj.get("tool").and_then(|x| x.as_str()) {
+    let args = json_args(obj, "params")
+      .or_else(|| json_args(obj, "arguments"))
+      .or_else(|| json_args(obj, "parameters"))
+      .unwrap_or_else(|| serde_json::json!({}));
+    return Some(TextCall { name: name.to_string(), args });
+  }
+  if let Some(name) = obj.get("tool_name").and_then(|x| x.as_str()) {
+    let args = json_args(obj, "arguments")
+      .or_else(|| json_args(obj, "params"))
+      .or_else(|| json_args(obj, "parameters"))
+      .unwrap_or_else(|| serde_json::json!({}));
+    return Some(TextCall { name: name.to_string(), args });
+  }
+  if let Some(func) = obj.get("function").and_then(|x| x.as_object()) {
+    if let Some(name) = func.get("name").and_then(|x| x.as_str()) {
+      let args = func
+        .get("arguments")
+        .and_then(|a| match a {
+          serde_json::Value::String(s) => serde_json::from_str::<serde_json::Value>(s).ok(),
+          _ => Some(a.clone()),
+        })
+        .filter(|x| x.is_object())
+        .unwrap_or_else(|| serde_json::json!({}));
+      return Some(TextCall { name: name.to_string(), args });
+    }
+  }
+  if let Some(name) = obj.get("name").and_then(|x| x.as_str()) {
+    if let Some(args) = json_args(obj, "arguments").or_else(|| json_args(obj, "parameters")) {
+      return Some(TextCall { name: name.to_string(), args });
+    }
+  }
+  None
+}
+
+// Scan a reply for JSON tool-call objects, removing them so the markup never shows
+// and returning the calls. A stray `{` that isn't a tool call is left untouched.
+fn extract_json_tool_calls(content: &str) -> (String, Vec<TextCall>) {
+  let bytes = content.as_bytes();
+  let mut calls = Vec::new();
+  let mut spans: Vec<(usize, usize)> = Vec::new();
+  let mut i = 0usize;
+  while i < bytes.len() {
+    let Some(rel) = content[i..].find('{') else { break };
+    let start = i + rel;
+    let Some(end) = json_object_end(bytes, start) else { i = start + 1; continue };
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&content[start..end]) {
+      if let Some(call) = as_text_tool_call(&v) {
+        calls.push(call);
+        spans.push((start, end));
+        i = end;
+        continue;
+      }
+    }
+    i = start + 1;
+  }
+  if calls.is_empty() {
+    return (content.to_string(), Vec::new());
+  }
+  let mut cleaned = content.to_string();
+  for (s, e) in spans.iter().rev() {
+    cleaned.replace_range(*s..*e, "");
+  }
+  (cleaned, calls)
+}
+
+// Recovers tool calls a model emitted as text — the DSML special-token markup and
+// plain JSON objects like `{"tool":"x","params":{...}}`. Returns the reply with the
+// calls stripped (for display) plus the parsed calls. When nothing is found the
+// original content is returned unchanged, so normal replies are untouched.
+pub(crate) fn parse_text_tool_calls(content: &str) -> (String, Vec<TextCall>) {
+  let (after_dsml, mut calls) = parse_dsml_calls(content);
+  let (cleaned, json_calls) = extract_json_tool_calls(&after_dsml);
+  calls.extend(json_calls);
+  if calls.is_empty() {
+    return (content.to_string(), Vec::new());
   }
   (cleaned.trim().to_string(), calls)
 }
@@ -242,6 +365,28 @@ mod tests {
     let (cleaned, calls) = parse_text_tool_calls("just a normal reply");
     assert!(calls.is_empty());
     assert_eq!(cleaned, "just a normal reply");
+  }
+
+  #[test]
+  fn parses_json_tool_calls_and_strips_them() {
+    let content = "I'll run the discovery properly now.\n{\"tool\": \"monid\", \"params\": {\"action\": \"discover\", \"query\": \"sauna\"}}\n{\"tool\": \"monid\", \"params\": {\"action\": \"discover\", \"query\": \"chiropractor\"}}";
+    let (cleaned, calls) = parse_text_tool_calls(content);
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].name, "monid");
+    assert_eq!(calls[0].args["action"], "discover");
+    assert_eq!(calls[0].args["query"], "sauna");
+    assert_eq!(calls[1].args["query"], "chiropractor");
+    assert!(!cleaned.contains("monid"));
+    assert!(!cleaned.contains("\"tool\""));
+    assert!(cleaned.contains("I'll run the discovery properly now."));
+  }
+
+  #[test]
+  fn json_without_a_tool_call_is_left_alone() {
+    let content = "Here is the payload: {\"name\": \"widget\", \"size\": 3}";
+    let (cleaned, calls) = parse_text_tool_calls(content);
+    assert!(calls.is_empty());
+    assert_eq!(cleaned, content);
   }
 
   #[test]

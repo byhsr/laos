@@ -46,6 +46,7 @@ mod tz;
 mod updater;
 mod vault;
 mod voice;
+mod widgets;
 mod workflows;
 
 use tauri::menu::{Menu, MenuItem};
@@ -323,6 +324,7 @@ fn main() {
       app_settings::set_default_shell,
       app_settings::set_cli_shortcuts,
       app_settings::set_autonomy,
+      app_settings::set_live_widgets,
       app_settings::set_desktop_notifications,
       app_settings::set_voice_tts_mode,
       // Identity (who the assistant is / who it's talking to)
